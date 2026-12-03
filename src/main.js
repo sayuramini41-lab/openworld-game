@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
+import { loadHero } from './character.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -122,6 +123,10 @@ const armR = limb(0.22, 0.7, 0.24, 0x2fae3a, 0.47, 1.58);
 const gun = box(0.1, 0.14, 0.5, 0x222222); gun.position.set(0, -0.62, 0.28); armR.add(gun);
 hero.add(legL, legR, armL, armR);
 scene.add(hero);
+// animated 3D character (falls back to the box hero if the model can't load)
+let rig = null;
+loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEach(m => (m.visible = false)); })
+  .catch(e => console.warn('hero model failed', e));
 
 // ---------- Player ----------
 const sp = findSpawn();
@@ -389,10 +394,14 @@ function tick(now) {
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
-  const sw = moving && player.onGround ? Math.sin(walkT) * 0.8 : 0;
-  legL.rotation.x = sw; legR.rotation.x = -sw;
-  armL.rotation.x = -sw;
-  armR.rotation.x = input.fire ? -1.45 : sw;
+  if (rig) {
+    rig.update(dt, { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire });
+  } else {
+    const sw = moving && player.onGround ? Math.sin(walkT) * 0.8 : 0;
+    legL.rotation.x = sw; legR.rotation.x = -sw;
+    armL.rotation.x = -sw;
+    armR.rotation.x = input.fire ? -1.45 : sw;
+  }
 
   const ce = Math.cos(cam.elev), se = Math.sin(cam.elev);
   const cx = player.x + sin * cam.dist * ce;
