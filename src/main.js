@@ -1,12 +1,13 @@
 import * as THREE from 'three';
+import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 50, 220);
+scene.fog = new THREE.Fog(SKY, 60, 260);
 
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 330);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -18,86 +19,78 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(60, 100, 30);
 scene.add(sun);
 
-// ---------- Terrain (noise) ----------
-function hash(x, y) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function vnoise(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-function fbm(x, y) {
-  let amp = 1, freq = 1, sum = 0, norm = 0;
-  for (let i = 0; i < 4; i++) {
-    sum += vnoise(x * freq, y * freq) * amp;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return sum / norm;
-}
-function heightAt(x, z) {
-  return (fbm(x * 0.012, z * 0.012) - 0.5) * 45;
-}
-function colorAtHeight(h, c) {
-  if (h < -2) c.set(0xd8c27a);
-  else if (h < 8) c.set(0x4f9d3a);
-  else if (h < 14) c.set(0x7a7a7a);
-  else c.set(0xffffff);
-  return c;
-}
-
-const WORLD = 600;
-const terrainGeo = new THREE.PlaneGeometry(WORLD, WORLD, 150, 150);
+// ---------- Terrain ----------
+const SEG = 200;
+const terrainGeo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
 terrainGeo.rotateX(-Math.PI / 2);
-const pos = terrainGeo.attributes.position;
-const colors = new Float32Array(pos.count * 3);
-const col = new THREE.Color();
-for (let i = 0; i < pos.count; i++) {
-  const h = heightAt(pos.getX(i), pos.getZ(i));
-  pos.setY(i, h);
-  colorAtHeight(h, col);
-  colors.set([col.r, col.g, col.b], i * 3);
+{
+  const pos = terrainGeo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const o = { h: 0, biome: 0, r: 0, g: 0, b: 0 };
+  for (let i = 0; i < pos.count; i++) {
+    sample(pos.getX(i), pos.getZ(i), o, true);
+    pos.setY(i, o.h);
+    colors[i * 3] = o.r; colors[i * 3 + 1] = o.g; colors[i * 3 + 2] = o.b;
+  }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
 }
-terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-terrainGeo.computeVertexNormals();
 scene.add(new THREE.Mesh(terrainGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
 
 const water = new THREE.Mesh(
-  new THREE.PlaneGeometry(WORLD, WORLD).rotateX(-Math.PI / 2),
-  new THREE.MeshLambertMaterial({ color: 0x2a6fb0, transparent: true, opacity: 0.75 })
+  new THREE.PlaneGeometry(WORLD * 4, WORLD * 4).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x3aa0d0, transparent: true, opacity: 0.6 })
 );
-water.position.y = -3;
+water.position.y = 0;
 scene.add(water);
 
-// ---------- Trees (instanced) ----------
-const TREES = 500;
-const trunkMesh = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0),
-  new THREE.MeshLambertMaterial({ color: 0x6b4423 }), TREES);
-const leafMesh = new THREE.InstancedMesh(
-  new THREE.ConeGeometry(1.6, 4, 6).translate(0, 4, 0),
-  new THREE.MeshLambertMaterial({ color: 0x1f6b2a }), TREES);
-const m = new THREE.Matrix4();
-let placed = 0;
-let seed = 1;
-const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-while (placed < TREES) {
-  const x = (rnd() - 0.5) * (WORLD - 20);
-  const z = (rnd() - 0.5) * (WORLD - 20);
-  const h = heightAt(x, z);
-  if (h < -1 || h > 9) continue;
-  const s = 0.8 + rnd() * 0.8;
-  m.makeScale(s, s, s).setPosition(x, h, z);
-  trunkMesh.setMatrixAt(placed, m);
-  leafMesh.setMatrixAt(placed, m);
-  placed++;
+// ---------- Vegetation / rocks (instanced) ----------
+const T = scatter();
+const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
+
+function inst(list, parts, opts = {}) {
+  const meshes = parts.map(p => new THREE.InstancedMesh(
+    p.geo, new THREE.MeshLambertMaterial({ color: p.color ?? 0xffffff }), Math.max(1, list.length)));
+  list.forEach((t, i) => {
+    const lean = (opts.lean || 0) * (Math.sin(i * 12.9898) * 0.5);
+    E.set(lean, t.rot, lean * 0.7, 'YXZ');
+    Q.setFromEuler(E);
+    P.set(t.x, t.y + (opts.yoff || 0) * t.s, t.z);
+    S.set(t.s * (opts.sx || 1), t.s * (opts.sy || 1), t.s * (opts.sz || 1));
+    Mx.compose(P, Q, S);
+    meshes.forEach((m, pi) => {
+      m.setMatrixAt(i, Mx);
+      if (parts[pi].perInstance) m.setColorAt(i, C.setHex(t.col));
+    });
+  });
+  meshes.forEach(m => {
+    m.count = list.length;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    scene.add(m);
+  });
 }
-scene.add(trunkMesh, leafMesh);
+
+inst(T.pine, [
+  { geo: new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), color: 0x6b4423 },
+  { geo: new THREE.ConeGeometry(1.6, 4, 6).translate(0, 4, 0), perInstance: true }
+]);
+inst(T.palm, [
+  { geo: new THREE.CylinderGeometry(0.16, 0.26, 5, 5).translate(0, 2.5, 0), color: 0x8a6a3c },
+  { geo: new THREE.SphereGeometry(1, 6, 4).scale(2.6, 0.7, 2.6).translate(0, 5.3, 0), perInstance: true }
+], { lean: 0.5 });
+inst(T.cactus, [
+  { geo: new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6).translate(0, 1.6, 0), perInstance: true },
+  { geo: new THREE.CylinderGeometry(0.18, 0.2, 1.4, 5).translate(0.65, 2.0, 0), perInstance: true },
+  { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.7, 5).rotateZ(Math.PI / 2).translate(0.35, 1.5, 0), perInstance: true }
+]);
+inst(T.dead, [
+  { geo: new THREE.CylinderGeometry(0.12, 0.3, 3.4, 5).translate(0, 1.7, 0), perInstance: true },
+  { geo: new THREE.CylinderGeometry(0.05, 0.1, 1.5, 4).rotateZ(-1.0).translate(0.55, 2.7, 0), perInstance: true }
+], { lean: 0.6 });
+inst(T.rock, [
+  { geo: new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1), perInstance: true }
+], { yoff: 0.2 });
 
 // ---------- Character (low-poly, faces +Z) ----------
 function box(w, h, d, color) {
@@ -123,18 +116,8 @@ hero.add(legL, legR, armL, armR);
 scene.add(hero);
 
 // ---------- Player ----------
-function findSpawn() {
-  for (let r = 0; r < 280; r += 4) {
-    for (let a = 0; a < 6.28; a += 0.4) {
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const h = heightAt(x, z);
-      if (h > 0.5 && h < 6) return { x, z };
-    }
-  }
-  return { x: 0, z: 0 };
-}
 const sp = findSpawn();
-const player = { x: sp.x, y: heightAt(sp.x, sp.z), z: sp.z, face: 0, vy: 0, onGround: true };
+const player = { x: sp.x, y: Math.max(heightAt(sp.x, sp.z), -1), z: sp.z, face: 0, vy: 0, onGround: true };
 const cam = { yaw: 0, elev: 0.35, dist: 5.5 };
 const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
 
@@ -145,7 +128,7 @@ const JOY_R = 55;
 let joyId = null, joyCx = 0, joyCy = 0;
 let lookId = null, lookX = 0, lookY = 0;
 
-const onButton = t => t.target && t.target.closest && t.target.closest('.btn');
+const onUI = t => t.target && t.target.closest && t.target.closest('.btn, .ui');
 
 function joyUpdate(t) {
   let dx = t.clientX - joyCx, dy = t.clientY - joyCy;
@@ -160,7 +143,7 @@ function joyUpdate(t) {
 addEventListener('touchstart', e => {
   e.preventDefault();
   for (const t of e.changedTouches) {
-    if (onButton(t)) continue;
+    if (onUI(t)) continue;
     const r = joyBase.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     if (joyId === null && Math.hypot(t.clientX - cx, t.clientY - cy) < 110) {
@@ -199,7 +182,6 @@ const endTouch = e => {
 addEventListener('touchend', endTouch);
 addEventListener('touchcancel', endTouch);
 
-// Buttons
 function holdBtn(id, key) {
   const el = document.getElementById(id);
   el.addEventListener('touchstart', e => { e.preventDefault(); input[key] = true; el.classList.add('on'); }, { passive: false });
@@ -232,49 +214,108 @@ function shoot(dirx, dirz) {
   bullets.push({ mesh: b, vx: dirx * 70, vz: dirz * 70, life: 1.2 });
 }
 
-// ---------- Minimap ----------
-const mmCanvas = document.getElementById('minimap');
-const mm = mmCanvas.getContext('2d');
-const MM = 110, MM_RANGE = 60;
-const mapRes = 150;
+// ---------- Map (minimap + full map) ----------
+const MAP_RES = 320;
 const mapImg = document.createElement('canvas');
-mapImg.width = mapImg.height = mapRes;
+mapImg.width = mapImg.height = MAP_RES;
 {
   const mctx = mapImg.getContext('2d');
-  const data = mctx.createImageData(mapRes, mapRes);
-  const c = new THREE.Color();
-  for (let j = 0; j < mapRes; j++) {
-    for (let i = 0; i < mapRes; i++) {
-      const x = (i / mapRes - 0.5) * WORLD, z = (j / mapRes - 0.5) * WORLD;
-      const h = heightAt(x, z);
-      if (h < -3) c.set(0x2a6fb0); else colorAtHeight(h, c);
-      const k = (j * mapRes + i) * 4;
-      data.data[k] = c.r * 255; data.data[k + 1] = c.g * 255; data.data[k + 2] = c.b * 255; data.data[k + 3] = 255;
+  const data = mctx.createImageData(MAP_RES, MAP_RES);
+  const o = { h: 0, biome: 0, r: 0, g: 0, b: 0 };
+  for (let j = 0; j < MAP_RES; j++) {
+    for (let i = 0; i < MAP_RES; i++) {
+      sample((i + 0.5) / MAP_RES * WORLD - HALF, (j + 0.5) / MAP_RES * WORLD - HALF, o, true);
+      const k = (j * MAP_RES + i) * 4;
+      data.data[k] = o.r * 255; data.data[k + 1] = o.g * 255; data.data[k + 2] = o.b * 255; data.data[k + 3] = 255;
     }
   }
   mctx.putImageData(data, 0, 0);
+}
+
+// minimap
+const minimapEl = document.getElementById('minimap');
+const mm = minimapEl.getContext('2d');
+const MM = 110, MM_RANGE = 60;
+function drawArrow(ctx, x, y, rot, size) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -size); ctx.lineTo(size * 0.75, size * 0.75); ctx.lineTo(0, size * 0.35); ctx.lineTo(-size * 0.75, size * 0.75);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 function drawMinimap() {
   const k = (MM / 2) / MM_RANGE;
   mm.clearRect(0, 0, MM, MM);
   mm.save();
   mm.beginPath(); mm.arc(MM / 2, MM / 2, MM / 2, 0, Math.PI * 2); mm.clip();
-  mm.fillStyle = '#12304a'; mm.fillRect(0, 0, MM, MM);
+  mm.fillStyle = '#14456b'; mm.fillRect(0, 0, MM, MM);
   mm.translate(MM / 2, MM / 2);
   mm.rotate(cam.yaw);
+  mm.imageSmoothingEnabled = true;
   const s = WORLD * k;
-  mm.imageSmoothingEnabled = false;
-  mm.drawImage(mapImg, -(player.x + WORLD / 2) * k, -(player.z + WORLD / 2) * k, s, s);
+  mm.drawImage(mapImg, -(player.x + HALF) * k, -(player.z + HALF) * k, s, s);
   mm.restore();
-  mm.fillStyle = '#fff';
-  mm.strokeStyle = '#000';
-  mm.lineWidth = 1;
-  mm.beginPath();
-  mm.moveTo(MM / 2, MM / 2 - 8);
-  mm.lineTo(MM / 2 + 6, MM / 2 + 6);
-  mm.lineTo(MM / 2, MM / 2 + 3);
-  mm.lineTo(MM / 2 - 6, MM / 2 + 6);
-  mm.closePath(); mm.fill(); mm.stroke();
+  drawArrow(mm, MM / 2, MM / 2, 0, 7);
+}
+
+// full map
+const bigmap = document.getElementById('bigmap');
+const bmCanvas = document.getElementById('bigmap-canvas');
+const bm = bmCanvas.getContext('2d');
+const BM = 640;
+const bigBase = document.createElement('canvas');
+bigBase.width = bigBase.height = BM;
+{
+  const c = bigBase.getContext('2d');
+  c.imageSmoothingEnabled = true;
+  c.drawImage(mapImg, 0, 0, BM, BM);
+  c.font = 'bold 20px Georgia, serif';
+  c.textAlign = 'center';
+  c.lineJoin = 'round';
+  for (const r of REGIONS) {
+    const x = (r.cx + HALF) / WORLD * BM, y = (r.cz + HALF) / WORLD * BM;
+    c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(r.name, x, y);
+    c.fillStyle = '#fff'; c.fillText(r.name, x, y);
+  }
+  c.font = 'bold 22px Georgia, serif';
+  c.lineWidth = 5; c.strokeStyle = '#000'; c.strokeText('N', BM - 24, 30);
+  c.fillStyle = '#fff'; c.fillText('N', BM - 24, 30);
+}
+let bigOpen = false;
+function openMap() {
+  const size = Math.floor(Math.min(innerWidth, innerHeight - 30) * 0.92);
+  bmCanvas.style.width = bmCanvas.style.height = size + 'px';
+  bigmap.style.display = 'flex';
+  bigOpen = true;
+}
+function closeMap() { bigmap.style.display = 'none'; bigOpen = false; }
+minimapEl.addEventListener('touchstart', e => { e.preventDefault(); openMap(); }, { passive: false });
+bigmap.addEventListener('touchstart', e => { e.preventDefault(); closeMap(); }, { passive: false });
+function drawBigMap() {
+  bm.drawImage(bigBase, 0, 0);
+  const px = (player.x + HALF) / WORLD * BM, pz = (player.z + HALF) / WORLD * BM;
+  drawArrow(bm, px, pz, -cam.yaw, 11);
+}
+
+// ---------- Region banner ----------
+const banner = document.getElementById('banner');
+let curRegion = -1, bannerT = 0, regionCheck = 0;
+const tmpS = { h: 0, biome: 0 };
+function updateRegion(dt) {
+  bannerT -= dt;
+  if (bannerT <= 0) banner.style.opacity = 0;
+  regionCheck -= dt;
+  if (regionCheck > 0) return;
+  regionCheck = 0.3;
+  sample(player.x, player.z, tmpS, false);
+  if (tmpS.h < 0.3) return;
+  if (tmpS.biome !== curRegion) {
+    curRegion = tmpS.biome;
+    banner.textContent = REGIONS[tmpS.biome].name.toUpperCase();
+    banner.style.opacity = 1;
+    bannerT = 2.8;
+  }
 }
 
 // ---------- Loop ----------
@@ -302,16 +343,20 @@ function tick(now) {
   const moving = Math.hypot(vx, vz) > 0.05;
 
   if (moving) {
-    const nx = player.x + vx * speed * dt;
-    const nz = player.z + vz * speed * dt;
-    if (heightAt(nx, nz) > -2.5) { player.x = nx; player.z = nz; }
+    const step = speed * dt;
+    const nx = player.x + vx * step;
+    const nz = player.z + vz * step;
+    const hn = heightAt(nx, nz);
+    const hc = heightAt(player.x, player.z);
+    // block deep water and very steep cliffs
+    if (hn > -1.0 && hn - Math.max(player.y, hc) < step * 1.5 + 0.3) { player.x = nx; player.z = nz; }
     player.face = angleLerp(player.face, Math.atan2(vx, vz), Math.min(1, dt * 12));
   }
-  const lim = WORLD / 2 - 5;
+  const lim = HALF - 8;
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
 
-  const ground = Math.max(heightAt(player.x, player.z), -3);
+  const ground = Math.max(heightAt(player.x, player.z), -1.2);
   if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
   player.vy -= 25 * dt;
   player.y += player.vy * dt;
@@ -344,12 +389,14 @@ function tick(now) {
   const cx = player.x + sin * cam.dist * ce;
   const cz = player.z + cos * cam.dist * ce;
   let cy = player.y + 1.6 + se * cam.dist;
-  cy = Math.max(cy, heightAt(cx, cz) + 0.6, -2);
+  cy = Math.max(cy, heightAt(cx, cz) + 0.6, 0.5);
   camera.position.set(cx, cy, cz);
   camera.lookAt(player.x, player.y + 1.5, player.z);
 
   renderer.render(scene, camera);
   drawMinimap();
+  if (bigOpen) drawBigMap();
+  updateRegion(dt);
 
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { hud.textContent = 'FPS: ' + Math.round(frames / fpsT); frames = 0; fpsT = 0; }

@@ -8,10 +8,12 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     canvas { display: block; }
 
-    #minimap { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 110px; height: 110px; border-radius: 50%; border: 3px solid rgba(255,255,255,.8); box-shadow: 0 0 6px rgba(0,0,0,.6); pointer-events: none; }
+    #minimap { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 110px; height: 110px; border-radius: 50%; border: 3px solid rgba(255,255,255,.8); box-shadow: 0 0 6px rgba(0,0,0,.6); }
+    #map-hint { position: fixed; top: calc(124px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 116px; text-align: center; color: #fff; font: 11px sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
     #hp { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); width: 120px; height: 12px; border: 2px solid #fff; border-radius: 8px; background: rgba(0,0,0,.45); overflow: hidden; pointer-events: none; }
     #hp-fill { width: 100%; height: 100%; background: #e63946; }
     #hud { position: fixed; top: calc(34px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); color: #fff; font: 12px sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
+    #banner { position: fixed; top: 16%; left: 0; right: 0; text-align: center; color: #fff; font: bold 26px Georgia, serif; letter-spacing: 3px; text-shadow: 0 0 8px #000, 0 0 3px #000; opacity: 0; transition: opacity .7s; pointer-events: none; }
 
     #joy-base { position: fixed; left: calc(28px + env(safe-area-inset-left)); bottom: calc(40px + env(safe-area-inset-bottom)); width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.15); border: 2px solid rgba(255,255,255,.45); pointer-events: none; }
     #joy-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(40,120,255,.85); border: 2px solid #fff; }
@@ -22,17 +24,28 @@
     #btn-sprint { width: 62px; height: 62px; right: calc(46px + env(safe-area-inset-right)); bottom: calc(142px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.22); }
     .btn.on { filter: brightness(1.5); transform: scale(.94); }
     #btn-sprint.active { background: rgba(60,180,90,.85); }
+
+    #bigmap { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; flex-direction: column; }
+    #bigmap canvas { border: 3px solid #e8d9a8; border-radius: 6px; box-shadow: 0 0 20px #000; }
+    #bigmap-close { color: #fff; font: 12px sans-serif; margin-top: 6px; text-shadow: 0 0 4px #000; }
   </style>
 </head>
 <body>
-  <canvas id="minimap" width="110" height="110"></canvas>
+  <canvas id="minimap" class="ui" width="110" height="110"></canvas>
+  <div id="map-hint">tap = full map</div>
   <div id="hp"><div id="hp-fill"></div></div>
   <div id="hud">FPS: --</div>
+  <div id="banner"></div>
 
   <div id="joy-base"><div id="joy-knob"></div></div>
   <div class="btn" id="btn-jump">JUMP</div>
   <div class="btn" id="btn-fire">FIRE</div>
   <div class="btn" id="btn-sprint">RUN</div>
+
+  <div id="bigmap" class="ui">
+    <canvas id="bigmap-canvas" width="640" height="640"></canvas>
+    <div id="bigmap-close">tap to close</div>
+  </div>
 
   <script type="module" src="/src/main.js"></script>
 </body>
