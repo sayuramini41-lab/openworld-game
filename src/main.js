@@ -37,7 +37,18 @@ terrainGeo.rotateX(-Math.PI / 2);
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 }
-scene.add(new THREE.Mesh(terrainGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+scene.add(new THREE.Mesh(terrainGeo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+
+// Exact height of the *rendered* terrain triangles (heightAt() is the smooth function, the mesh is
+// piecewise linear, so using it made feet sink / float on slopes).
+const CELL = WORLD / SEG, GX = SEG + 1, TPOS = terrainGeo.attributes.position;
+function groundAt(x, z) {
+  const fx = Math.min(SEG - 1e-4, Math.max(0, (x + HALF) / CELL)), fz = Math.min(SEG - 1e-4, Math.max(0, (z + HALF) / CELL));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+  const ha = TPOS.getY(iz * GX + ix), hb = TPOS.getY((iz + 1) * GX + ix);
+  const hc = TPOS.getY((iz + 1) * GX + ix + 1), hd = TPOS.getY(iz * GX + ix + 1);
+  return tx + tz <= 1 ? ha + (hd - ha) * tx + (hb - ha) * tz : hc + (hb - hc) * (1 - tx) + (hd - hc) * (1 - tz);
+}
 
 const water = new THREE.Mesh(
   new THREE.PlaneGeometry(WORLD * 4, WORLD * 4).rotateX(-Math.PI / 2),
@@ -48,6 +59,8 @@ scene.add(water);
 
 // ---------- Vegetation / rocks (instanced) ----------
 const T = scatter();
+// sit every tree / rock exactly on the rendered ground
+for (const k in T) T[k].forEach(t => { t.y = groundAt(t.x, t.z); });
 const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
 
 function inst(list, parts, opts = {}) {
@@ -130,7 +143,7 @@ loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEac
 
 // ---------- Player ----------
 const sp = findSpawn();
-const player = { x: sp.x, y: Math.max(heightAt(sp.x, sp.z), -1), z: sp.z, face: 0, vy: 0, onGround: true };
+const player = { x: sp.x, y: Math.max(groundAt(sp.x, sp.z), -1), z: sp.z, face: 0, vy: 0, onGround: true };
 const cam = { yaw: 0, elev: 0.35, dist: 5.5 };
 const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
 
@@ -359,8 +372,8 @@ function tick(now) {
     const step = speed * dt;
     const nx = player.x + vx * step;
     const nz = player.z + vz * step;
-    const hn = heightAt(nx, nz);
-    const hc = heightAt(player.x, player.z);
+    const hn = groundAt(nx, nz);
+    const hc = groundAt(player.x, player.z);
     // block deep water and very steep cliffs
     if (hn > -1.0 && hn - Math.max(player.y, hc) < step * 1.5 + 0.3) { player.x = nx; player.z = nz; }
     player.face = angleLerp(player.face, Math.atan2(vx, vz), Math.min(1, dt * 12));
@@ -369,7 +382,7 @@ function tick(now) {
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
 
-  const ground = Math.max(heightAt(player.x, player.z), -1.2);
+  const ground = Math.max(groundAt(player.x, player.z), -1.2);
   if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
   player.vy -= 25 * dt;
   player.y += player.vy * dt;
@@ -407,7 +420,7 @@ function tick(now) {
   const cx = player.x + sin * cam.dist * ce;
   const cz = player.z + cos * cam.dist * ce;
   let cy = player.y + 1.6 + se * cam.dist;
-  cy = Math.max(cy, heightAt(cx, cz) + 0.6, 0.5);
+  cy = Math.max(cy, groundAt(cx, cz) + 0.8, 0.5);
   camera.position.set(cx, cy, cz);
   camera.lookAt(player.x, player.y + 1.5, player.z);
 

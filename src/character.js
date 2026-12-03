@@ -55,12 +55,18 @@ export async function loadHero(parent) {
   const bones = {};
   model.traverse(o => { if (o.isBone) bones[o.name.replace(/_\d+$/, '').replace(/^mixamorig:?/, '')] = o; });
   const rArm = bones.RightArm, rFore = bones.RightForeArm, rHand = bones.RightHand;
+  const B = bones;
+  const runReady = ['Spine', 'Spine1', 'Spine2', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftArm', 'LeftForeArm', 'LeftHand'].every(n => B[n]) && rArm && rFore && rHand;
 
   // simple gun, shown only while firing
   const gun = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.5), new THREE.MeshLambertMaterial({ color: 0x222222 }));
   gun.visible = false;
   parent.add(gun);
 
+  let runW = 0, runPh = 0, bob = 0;
+  const RUN_HZ = 2.8, tmpD = new THREE.Vector3();
+  // direction given in hero space (x = hero's left, y up, z forward) -> world
+  const hd = (x, y, z) => tmpD.set(x, y, z).normalize().transformDirection(parent.matrixWorld);
   let wWalk = 0, fireW = 0, idleT = 0, emote = null, emoteCount = 0, walkT = 0;
   const aimDir = new THREE.Vector3(), handP = new THREE.Vector3();
 
@@ -94,6 +100,30 @@ export async function loadHero(parent) {
     if (emote) { idle && idle.setEffectiveWeight(0); }
 
     mixer.update(dt);
+
+    // procedural run cycle (the model only ships a walk clip): torso lean + leg / arm swing
+    runW += (((s.moving && s.sprint && s.onGround && runReady) ? 1 : 0) - runW) * Math.min(1, dt * 9);
+    if (runW > 0.02) {
+      runPh += dt * Math.PI * 2 * RUN_HZ;
+      parent.updateWorldMatrix(true, false);
+      const lean = 0.30;
+      aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), runW);
+      aimBone(B.Spine1, B.Spine2, hd(0, Math.cos(lean), Math.sin(lean)), runW);
+      for (const side of [1, -1]) {                  // +1 = left (hero's +X), -1 = right
+        const ph = runPh + (side > 0 ? 0 : Math.PI);
+        const hip = 0.9 * Math.sin(ph);              // thigh swing (rad, + = forward)
+        const knee = 0.25 + 1.15 * Math.max(0, Math.cos(ph)); // knee flex, biggest in the forward swing
+        const U = side > 0 ? B.LeftUpLeg : B.RightUpLeg, K = side > 0 ? B.LeftLeg : B.RightLeg, F = side > 0 ? B.LeftFoot : B.RightFoot;
+        aimBone(U, K, hd(0, -Math.cos(hip), Math.sin(hip)), runW);
+        aimBone(K, F, hd(0, -Math.cos(hip - knee), Math.sin(hip - knee)), runW);
+        const arm = -0.95 * Math.sin(ph);            // arms swing against the legs
+        const A = side > 0 ? B.LeftArm : B.RightArm, FA = side > 0 ? B.LeftForeArm : B.RightForeArm, H = side > 0 ? B.LeftHand : B.RightHand;
+        aimBone(A, FA, hd(0.12 * side, -Math.cos(arm), Math.sin(arm)), runW);
+        aimBone(FA, H, hd(0.08 * side, -Math.cos(arm + 1.5), Math.sin(arm + 1.5)), runW);
+      }
+      bob = Math.abs(Math.sin(runPh)) * 0.07 * runW;
+    } else bob = 0;
+    model.position.y = bob;
 
     // aiming arm override
     fireW += ((s.fire ? 1 : 0) - fireW) * Math.min(1, dt * 14);
