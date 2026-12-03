@@ -10,6 +10,7 @@ import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
 import { addElephants } from './elephants.js';
+import { addWaterfall } from './waterfall.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -75,10 +76,11 @@ water.position.y = 0;
 scene.add(water);
 
 // ---------- Vegetation / rocks (instanced) ----------
+const wf = addWaterfall(scene, groundAt);   // the waterfall (Heartland hill)
 const T = scatter();
 // sit every tree / rock exactly on the rendered ground
 // no trees or rocks growing through a temple
-for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6));
+for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6) && !wf.near(t.x, t.z, 4));
 for (const k in T) T[k].forEach(t => { t.y = groundAt(t.x, t.z); });
 const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
 
@@ -550,6 +552,12 @@ function drawMinimap() {
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) mm.fillRect(MM / 2 + x - 4, MM / 2 + y - 4, 8, 8);
   }
+  {   // waterfall
+    const dx = (wf.base.x - player.x) * k, dz = (wf.base.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = '#5ac8ff'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 4, 0, 6.283); mm.fill(); mm.strokeStyle = '#fff'; mm.lineWidth = 1.5; mm.stroke(); }
+  }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
 }
 
@@ -576,6 +584,14 @@ bigBase.width = bigBase.height = BM;
   for (const s of SITES) {
     const x = (s.x + HALF) / WORLD * BM, y = (s.z + HALF) / WORLD * BM;
     c.lineWidth = 2; c.fillRect(x - 6, y + 6, 12, 12); c.strokeRect(x - 6, y + 6, 12, 12);
+  }
+  {   // waterfall marker
+    const x = (wf.base.x + HALF) / WORLD * BM, y = (wf.base.z + HALF) / WORLD * BM;
+    c.fillStyle = '#5ac8ff'; c.strokeStyle = '#fff'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, 7, 0, 6.283); c.fill(); c.stroke();
+    c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
+    c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText('Waterfall', x, y - 12);
+    c.fillStyle = '#fff'; c.fillText('Waterfall', x, y - 12);
   }
   c.font = '11px sans-serif'; c.textAlign = 'left'; c.fillStyle = '#fff';
   c.fillText('Models: SibeYu (pagoda), Andriy Shekh (katana) - CC BY 4.0', 8, BM - 8);
@@ -717,6 +733,7 @@ function tick(now) {
   if (rabbits) rabbits.update(dt, player, input.sprint);
   if (deer) deer.update(dt, player, input.sprint);
   if (elephants) elephants.update(dt, player);
+  wf.update(dt, player);
   updateMeat(dt);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
