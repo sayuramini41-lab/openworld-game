@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
-import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
+import { templeSites, flatten, canWalk, templeFloor, templeSolid, BLEND_R } from './sites.js';
+import { makeTreeCutter } from './trees.js';
 import { addTemples } from './temples.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 
@@ -109,12 +110,12 @@ addPineClumps(scene, 10, SITES).catch(e => console.warn('pine model failed', e))
 // real mango/jasmine tree replaces the cone trees near the player (LOD)
 let treeLOD = null;
 useRealTrees(scene, T.pine, pineMeshes).then(fn => { treeLOD = fn; treeLOD(player.x, player.z, true); }).catch(e => console.warn('tree model failed', e));
-inst(T.cactus, [
+const cactusMeshes = inst(T.cactus, [
   { geo: new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6).translate(0, 1.6, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.18, 0.2, 1.4, 5).translate(0.65, 2.0, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.7, 5).rotateZ(Math.PI / 2).translate(0.35, 1.5, 0), perInstance: true }
 ]);
-inst(T.dead, [
+const deadMeshes = inst(T.dead, [
   { geo: new THREE.CylinderGeometry(0.12, 0.3, 3.4, 5).translate(0, 1.7, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.05, 0.1, 1.5, 4).rotateZ(-1.0).translate(0.55, 2.7, 0), perInstance: true }
 ], { lean: 0.6 });
@@ -238,6 +239,11 @@ addEventListener('gesturestart', e => e.preventDefault());
 
 // ---------- Bullets ----------
 const temples = addTemples(scene, SITES);
+const cutter = makeTreeCutter(scene, [
+  { list: T.pine, meshes: pineMeshes, lod: () => treeLOD },
+  { list: T.cactus, meshes: cactusMeshes },
+  { list: T.dead, meshes: deadMeshes }
+]);
 const bulletGeo = new THREE.SphereGeometry(0.12, 6, 6);
 const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe14a });
 const bullets = [];
@@ -421,7 +427,7 @@ function tick(now) {
   if (moving) {
     const step = speed * dt;
     const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
-    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz);
+    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz, step);
     // blocked by a cliff / mountain / temple: try to slide along it
     if (free(ux, uz)) { player.x += vx * step; player.z += vz * step; }
     else if (Math.abs(ux) > 0.2 && free(Math.sign(ux), 0)) player.x += vx * step;
@@ -432,7 +438,7 @@ function tick(now) {
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
 
-  const ground = Math.max(groundAt(player.x, player.z), -1.2);
+  const ground = Math.max(groundAt(player.x, player.z), -1.2) + templeFloor(SITES, player.x, player.z);
   if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
   // stay glued to the ground when walking downhill instead of floating off it
   if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
@@ -447,12 +453,13 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
-      if (w.melee) { swingT = 0; }
+      if (w.melee) { swingT = 0; if (w.cuts) cutter.cut(player, aimX, aimZ, w.range); }
       else shoot(aimX, aimZ, w);
       fireCd = w.cd;
     }
   }
   if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
+  cutter.update(dt);
   const got = temples.update(dt, player);
   if (got) pickUp(got);
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -460,7 +467,7 @@ function tick(now) {
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.z += b.vz * dt;
     b.life -= dt;
-    if (SITES.some(s => Math.hypot(b.mesh.position.x - s.x, b.mesh.position.z - s.z) < TEMPLE_BLOCK_R - 1)) b.life = 0;
+    if (templeSolid(SITES, b.mesh.position.x, b.mesh.position.z)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
@@ -492,7 +499,8 @@ function tick(now) {
   let k = 1;
   for (let i = 3; i <= 10; i++) {
     const f = i / 10;
-    if (groundAt(player.x + (cx - player.x) * f, player.z + (cz - player.z) * f) + 0.3 > hy + (cy - hy) * f) { k = Math.max(0.25, f - 0.1); break; }
+    const sx = player.x + (cx - player.x) * f, sz = player.z + (cz - player.z) * f;
+    if (groundAt(sx, sz) + 0.3 > hy + (cy - hy) * f || templeSolid(SITES, sx, sz)) { k = Math.max(0.25, f - 0.1); break; }
   }
   camera.position.set(player.x + (cx - player.x) * k, hy + (cy - hy) * k, player.z + (cz - player.z) * k);
   camera.lookAt(player.x, player.y + 1.5, player.z);

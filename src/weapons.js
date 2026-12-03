@@ -5,9 +5,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // melee: range (m). ranged: speed (m/s). cd = seconds between attacks.
 export const WEAPONS = {
-  katana:   { name: 'KATANA',   temple: 'plains',  melee: true, range: 2.6, dmg: 34, cd: 0.45 },
+  katana:   { name: 'KATANA',   temple: 'plains',  melee: true, range: 2.6, dmg: 34, cd: 0.45, cuts: true },
   spear:    { name: 'SPEAR',    temple: 'forest',  melee: true, range: 3.6, dmg: 25, cd: 0.55 },
-  axe:      { name: 'AXE',      temple: 'snow',    melee: true, range: 2.3, dmg: 45, cd: 0.8 },
+  axe:      { name: 'AXE',      temple: 'snow',    melee: true, range: 2.3, dmg: 45, cd: 0.8, cuts: true },
   hammer:   { name: 'HAMMER',   temple: 'volcano', melee: true, range: 2.5, dmg: 60, cd: 1.1 },
   trident:  { name: 'TRIDENT',  temple: 'isle',    melee: true, range: 3.3, dmg: 35, cd: 0.6 },
   bow:      { name: 'BOW',      temple: 'jungle',  speed: 55,  dmg: 30, cd: 0.7,  color: 0x9a6a30 },

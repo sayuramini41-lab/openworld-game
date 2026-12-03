@@ -109,14 +109,14 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
   const cm = new THREE.Matrix4(), rq = new THREE.Quaternion(), re = new THREE.Euler(), rp = new THREE.Vector3(), rs = new THREE.Vector3();
   let lx = 1e9, lz = 1e9;
 
-  return function update(px, pz, force = false) {
+  function update(px, pz, force = false) {
     if (!force && Math.hypot(px - lx, pz - lz) < 6) return;
     lx = px; lz = pz;
     // pick the nearest trees (up to MAXN)
     const near = [];
     for (let i = 0; i < list.length; i++) {
       const t = list[i], d = Math.hypot(t.x - px, t.z - pz);
-      if (d < NEAR) near.push([d, i]);
+      if (d < NEAR && !t.cut) near.push([d, i]);
     }
     near.sort((a, b) => a[0] - b[0]);
     if (near.length > MAXN) near.length = MAXN;
@@ -139,7 +139,7 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
     // hide cones that are replaced by a real tree, restore the rest
     const T0 = new THREE.Matrix4();
     for (let i = 0; i < list.length; i++) {
-      if (isNear[i]) {
+      if (isNear[i] || list[i].cut) {
         coneMeshes.forEach(m => m.setMatrixAt(i, ZERO));
       } else {
         const t = list[i];
@@ -150,5 +150,14 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
       }
     }
     coneMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
+  }
+  // a standalone copy of one real tree, base at the origin (used for the falling animation)
+  update.copy = t => {
+    const g = new THREE.Group();
+    ps.forEach(p => g.add(new THREE.Mesh(p.geo, p.mat)));
+    g.scale.setScalar(HEIGHT * t.s);
+    g.rotation.y = t.rot;
+    return g;
   };
+  return update;
 }

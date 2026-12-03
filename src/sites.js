@@ -2,7 +2,6 @@
 import { WORLD, HALF, REGIONS, sample, findSpawn } from './world.js';
 
 export const FLAT_R = 17, BLEND_R = 28;   // flat pad under a temple, then blend into the terrain
-export const TEMPLE_BLOCK_R = 6.2;        // the temple itself is solid
 export const MAX_SLOPE = 0.75;            // about 37 degrees
 export const MAX_ALT = 30;                // mountain tops are out of reach
 
@@ -73,18 +72,43 @@ export function flatten(sites, x, z, y) {
   return y;
 }
 
+// ---------- walking on the temple (metres from the temple centre, measured from the model) ----------
+// Octagonal terrace 0.9 m high, a stairway on each of the 4 sides, solid tower and 8 pillars.
+export const TERRACE_H = 0.9;
+const TERRACE = 5.75, TERRACE_DIAG = 8.1, STAIR_END = 7.5, STAIR_HALF = 1.05, MAX_STEP_UP = 0.45;
+
+export function templeFloor(sites, x, z) {
+  for (const s of sites) {
+    const u = Math.abs(x - s.x), v = Math.abs(z - s.z), a = Math.max(u, v), b = Math.min(u, v);
+    if (a >= STAIR_END) continue;
+    if (a <= TERRACE && u + v <= TERRACE_DIAG) return TERRACE_H;
+    if (a > TERRACE && b <= STAIR_HALF) return TERRACE_H * (STAIR_END - a) / (STAIR_END - TERRACE);
+    return 0;
+  }
+  return 0;
+}
+
+export function templeSolid(sites, x, z) {
+  return sites.some(s => {
+    const u = Math.abs(x - s.x), v = Math.abs(z - s.z);
+    if (u > 6 || v > 6) return false;
+    if (u < 2.95 && v < 2.95 && u + v < 4.2) return true;                         // tower
+    return Math.hypot(u - 1.4, v - 3.6) < 0.4 || Math.hypot(u - 3.6, v - 1.4) < 0.4; // pillars
+  });
+}
+
 // may the player walk from (x, z) one step towards the unit direction (dx, dz)?
-export function canWalk(groundAt, sites, x, z, dx, dz) {
+export function canWalk(groundAt, sites, x, z, dx, dz, step = 0) {
   const PROBE = 1.5;
   const h0 = groundAt(x, z), h1 = groundAt(x + dx * PROBE, z + dz * PROBE);
   const slope = (h1 - h0) / PROBE;
   if (h1 < -1.0 && slope <= 0) return false;                 // deep water
   if (Math.abs(slope) > MAX_SLOPE) return false;             // cliffs, both up and down
   if (h1 > MAX_ALT && slope > 0) return false;               // high mountains
-  for (const s of sites) {
-    const now = Math.hypot(x - s.x, z - s.z);
-    const next = Math.hypot(x + dx * 0.6 - s.x, z + dz * 0.6 - s.z);
-    if (next < TEMPLE_BLOCK_R && next < now) return false;
-  }
+  const reach = Math.max(0.35, step);
+  const nx = x + dx * reach, nz = z + dz * reach;
+  if (templeSolid(sites, nx, nz)) return false;
+  // the terrace railing: height may only change gradually, i.e. by using the stairs
+  if (Math.abs(templeFloor(sites, nx, nz) - templeFloor(sites, x, z)) > MAX_STEP_UP) return false;
   return true;
 }
