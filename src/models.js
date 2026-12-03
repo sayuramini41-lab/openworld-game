@@ -104,19 +104,28 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
     scene.add(im);
     return im;
   });
+  // trees that have just been chopped: a few extra instances that topple over, then vanish
+  const FALL_MAX = 12, FALL_T = 0.9, LIE_T = 0.6;
+  const fallIM = ps.map(p => {
+    const im = new THREE.InstancedMesh(p.geo, p.mat, FALL_MAX);
+    im.count = 0; im.frustumCulled = false;
+    scene.add(im);
+    return im;
+  });
+  const falling = [];
   const tint = new THREE.Color(), tgt = new THREE.Color(), white = new THREE.Color(0xffffff);
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const cm = new THREE.Matrix4(), rq = new THREE.Quaternion(), re = new THREE.Euler(), rp = new THREE.Vector3(), rs = new THREE.Vector3();
   let lx = 1e9, lz = 1e9;
 
-  return function update(px, pz, force = false) {
+  function update(px, pz, force = false) {
     if (!force && Math.hypot(px - lx, pz - lz) < 6) return;
     lx = px; lz = pz;
     // pick the nearest trees (up to MAXN)
     const near = [];
     for (let i = 0; i < list.length; i++) {
       const t = list[i], d = Math.hypot(t.x - px, t.z - pz);
-      if (d < NEAR) near.push([d, i]);
+      if (d < NEAR && !t.cut) near.push([d, i]);
     }
     near.sort((a, b) => a[0] - b[0]);
     if (near.length > MAXN) near.length = MAXN;
@@ -139,7 +148,7 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
     // hide cones that are replaced by a real tree, restore the rest
     const T0 = new THREE.Matrix4();
     for (let i = 0; i < list.length; i++) {
-      if (isNear[i]) {
+      if (isNear[i] || list[i].cut) {
         coneMeshes.forEach(m => m.setMatrixAt(i, ZERO));
       } else {
         const t = list[i];
@@ -150,5 +159,39 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
       }
     }
     coneMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
+  }
+
+  // chop a tree: it topples away from (fx, fz) (unit vector, the way the blade is swinging)
+  update.fell = (t, fx, fz) => {
+    if (t.cut) return;
+    t.cut = true;
+    if (falling.length >= FALL_MAX) falling.shift();
+    falling.push({ t, fx, fz, k: 0 });
+    update(lx, lz, true);
   };
+  const fq = new THREE.Quaternion(), fq2 = new THREE.Quaternion(), ax = new THREE.Vector3();
+  update.tick = dt => {
+    for (let n = falling.length - 1; n >= 0; n--) {
+      falling[n].k += dt;
+      if (falling[n].k > FALL_T + LIE_T) falling.splice(n, 1);
+    }
+    falling.forEach(({ t, fx, fz, k }, n) => {
+      const u = Math.min(1, k / FALL_T), ang = (Math.PI / 2) * u * u; // slow start, then it drops
+      ax.set(fz, 0, -fx);                                  // horizontal axis: tips the crown towards (fx, fz)
+      fq.setFromAxisAngle(ax, ang);
+      fq2.setFromEuler(re.set(0, t.rot, 0));
+      fq.multiply(fq2);
+      rp.set(t.x, t.y - 0.15 * t.s, t.z);
+      rs.setScalar(HEIGHT * t.s);
+      cm.compose(rp, fq, rs);
+      tint.copy(white).lerp(tgt.setHex(t.col), 0.3);
+      fallIM.forEach(im => { im.setMatrixAt(n, cm); im.setColorAt(n, tint); });
+    });
+    fallIM.forEach(im => {
+      im.count = falling.length;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    });
+  };
+  return update;
 }

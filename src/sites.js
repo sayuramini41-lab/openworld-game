@@ -1,10 +1,12 @@
 // Pure JS (no three.js): temple locations, ground flattening and the walking rule.
 import { WORLD, HALF, REGIONS, sample, findSpawn } from './world.js';
+import { templeSurface, BLOCKED } from './templeWalk.js';
 
 export const FLAT_R = 17, BLEND_R = 28;   // flat pad under a temple, then blend into the terrain
 export const TEMPLE_BLOCK_R = 6.2;        // the temple itself is solid
 export const MAX_SLOPE = 0.75;            // about 37 degrees
 export const MAX_ALT = 30;                // mountain tops are out of reach
+export const STEP_UP = 0.55;              // highest step the player can walk up (temple stairs are ~0.3)
 
 // Walkable path to the island temple, which the sea cuts off.
 export const PATHS = [
@@ -73,18 +75,20 @@ export function flatten(sites, x, z, y) {
   return y;
 }
 
-// may the player walk from (x, z) one step towards the unit direction (dx, dz)?
-export function canWalk(groundAt, sites, x, z, dx, dz) {
+// may the player walk from (x, z) one step towards the unit direction (dx, dz)?  py = player height
+export function canWalk(groundAt, sites, x, z, dx, dz, py = -Infinity) {
+  // on a temple (stairs, courtyard, railing, tower): the baked walk grid decides, not the terrain slope
+  const there = templeSurface(sites, x + dx * 0.6, z + dz * 0.6), here = templeSurface(sites, x, z);
+  if (there !== null || here !== null) {
+    if (there === BLOCKED) return false;
+    if (there !== null) return there - py <= STEP_UP;
+    return groundAt(x + dx * 0.6, z + dz * 0.6) - py <= STEP_UP;   // stepping off the temple
+  }
   const PROBE = 1.5;
   const h0 = groundAt(x, z), h1 = groundAt(x + dx * PROBE, z + dz * PROBE);
   const slope = (h1 - h0) / PROBE;
   if (h1 < -1.0 && slope <= 0) return false;                 // deep water
   if (Math.abs(slope) > MAX_SLOPE) return false;             // cliffs, both up and down
   if (h1 > MAX_ALT && slope > 0) return false;               // high mountains
-  for (const s of sites) {
-    const now = Math.hypot(x - s.x, z - s.z);
-    const next = Math.hypot(x + dx * 0.6 - s.x, z + dz * 0.6 - s.z);
-    if (next < TEMPLE_BLOCK_R && next < now) return false;
-  }
   return true;
 }

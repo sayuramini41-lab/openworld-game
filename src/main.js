@@ -3,6 +3,7 @@ import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './wo
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
 import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
+import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 
@@ -54,6 +55,12 @@ function groundAt(x, z) {
   const ha = TPOS.getY(iz * GX + ix), hb = TPOS.getY((iz + 1) * GX + ix);
   const hc = TPOS.getY((iz + 1) * GX + ix + 1), hd = TPOS.getY(iz * GX + ix + 1);
   return tx + tz <= 1 ? ha + (hd - ha) * tx + (hb - ha) * tz : hc + (hb - hc) * (1 - tx) + (hd - hc) * (1 - tz);
+}
+
+// height the player stands on: the terrain, or a temple stair / courtyard floor when it is within step reach
+function floorAt(x, z, py) {
+  const g = groundAt(x, z), t = templeSurface(SITES, x, z);
+  return t !== null && t !== BLOCKED && t > g && t <= py + 0.6 ? t : g;
 }
 
 const water = new THREE.Mesh(
@@ -247,6 +254,7 @@ const shotMats = {};
 // ---------- Weapons ----------
 const owned = [null];      // null = the starting pistol
 let slot = 0, swingT = -1; // swingT: melee swing progress 0..1
+let swingHit = true, treesCut = 0; // swingHit: this swing has already been checked for hits
 let heldMesh = null;
 const SWING_TIME = 0.28;
 const weaponBtn = document.getElementById('btn-weapon');
@@ -272,6 +280,22 @@ function shoot(dirx, dirz, w) {
   b.position.set(player.x + dirx * 0.9, player.y + 1.25, player.z + dirz * 0.9);
   scene.add(b);
   bullets.push({ mesh: b, vx: dirx * w.speed, vz: dirz * w.speed, life: 1.2, dmg: w.dmg });
+}
+
+// blade reaches the end of its swing: chop small trees in front of the player (weapons with a `cut` size)
+function meleeHit(id) {
+  const w = id && WEAPONS[id];
+  if (!w || !w.cut || !treeLOD) return;
+  const fx = Math.sin(player.face), fz = Math.cos(player.face);
+  let n = 0;
+  for (const t of T.pine) {
+    if (t.cut || t.s > w.cut || Math.abs(t.y - player.y) > 3) continue;
+    const dx = t.x - player.x, dz = t.z - player.z, d = Math.hypot(dx, dz);
+    if (d > w.range + 0.6 || (d > 0.8 && (dx * fx + dz * fz) / d < 0.35)) continue;   // in reach and in front
+    treeLOD.fell(t, d > 0.01 ? dx / d : fx, d > 0.01 ? dz / d : fz);
+    if (++n >= 4) break;
+  }
+  if (n) { treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
 }
 
 // ---------- Map (minimap + full map) ----------
@@ -421,7 +445,7 @@ function tick(now) {
   if (moving) {
     const step = speed * dt;
     const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
-    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz);
+    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
     // blocked by a cliff / mountain / temple: try to slide along it
     if (free(ux, uz)) { player.x += vx * step; player.z += vz * step; }
     else if (Math.abs(ux) > 0.2 && free(Math.sign(ux), 0)) player.x += vx * step;
@@ -432,7 +456,7 @@ function tick(now) {
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
 
-  const ground = Math.max(groundAt(player.x, player.z), -1.2);
+  const ground = Math.max(floorAt(player.x, player.z, player.y), -1.2);
   if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
   // stay glued to the ground when walking downhill instead of floating off it
   if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
@@ -447,12 +471,13 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
-      if (w.melee) { swingT = 0; }
+      if (w.melee) { swingT = 0; swingHit = false; }
       else shoot(aimX, aimZ, w);
       fireCd = w.cd;
     }
   }
   if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
+  if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
   const got = temples.update(dt, player);
   if (got) pickUp(got);
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -464,7 +489,7 @@ function tick(now) {
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
-  if (treeLOD) treeLOD(player.x, player.z);
+  if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
