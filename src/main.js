@@ -9,6 +9,7 @@ import { addTemples } from './temples.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
+import { addElephants } from './elephants.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -163,6 +164,7 @@ loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEac
 let rabbits = null;
 addRabbits(scene, { groundAt, sites: SITES }).then(r => { rabbits = r; }).catch(e => console.warn('rabbit model failed', e));
 let deer = null;
+let elephants = null;
 
 // ---------- Player ----------
 const sp = findSpawn();
@@ -287,7 +289,7 @@ function updateLogs(dt) {
     if (l.delay > 0) { l.delay -= dt; if (l.delay <= 0) l.mesh.visible = true; continue; }   // appear once the tree has fallen
     if (Math.hypot(l.x - player.x, l.z - player.z) < WOOD_PICK_R && Math.abs(l.y - player.y) < 2.5) {
       scene.remove(l.mesh); logs.splice(i, 1);
-      wood += WOOD_PER_TREE; woodEl.textContent = 'WOOD: ' + wood;
+      wood += WOOD_PER_TREE; woodEl.textContent = 'WOOD: ' + wood; bagPulse();
       banner.textContent = 'WOOD +' + WOOD_PER_TREE; banner.style.opacity = 1; bannerT = 1;
     }
   }
@@ -340,7 +342,7 @@ function smashRocks(w) {
     if (++n >= 3) break;
   }
   if (n) {
-    rocksSmashed += n; stone += got; stoneEl.textContent = 'STONE: ' + stone;
+    rocksSmashed += n; stone += got; stoneEl.textContent = 'STONE: ' + stone; bagPulse();
     banner.textContent = 'ROCK SMASHED  +' + got + ' STONE'; banner.style.opacity = 1; bannerT = 1.2;
   }
 }
@@ -375,7 +377,7 @@ function updateMeat(dt) {
       scene.remove(pickup.mesh);
       meatPickups.splice(i, 1);
       meat += MEAT_PER_DEER;
-      meatEl.textContent = 'MEAT: ' + meat;
+      meatEl.textContent = 'MEAT: ' + meat; bagPulse();
       banner.textContent = 'MEAT +' + MEAT_PER_DEER;
       banner.style.opacity = 1;
       bannerT = 1.4;
@@ -385,6 +387,19 @@ function updateMeat(dt) {
 addDeer(scene, { groundAt, sites: SITES }, dropMeat)
   .then(animals => { deer = animals; })
   .catch(e => console.warn('deer model failed', e));
+addElephants(scene, { groundAt, sites: SITES })
+  .then(e => { elephants = e; })
+  .catch(e => console.warn('elephant model failed', e));
+
+// ---------- Bag: collected items live in a panel opened with the bag button ----------
+const bagBtn = document.getElementById('btn-bag'), bagPanel = document.getElementById('bag-panel');
+const bagWeapons = document.getElementById('bag-weapons');
+function bagToggle(open) { bagPanel.style.display = open ? 'flex' : 'none'; }
+bagBtn.addEventListener('touchstart', e => { e.preventDefault(); bagToggle(true); }, { passive: false });
+bagBtn.addEventListener('click', () => bagToggle(true));
+bagPanel.addEventListener('touchstart', e => { e.preventDefault(); bagToggle(false); }, { passive: false });
+bagPanel.addEventListener('click', () => bagToggle(false));
+function bagPulse() { bagBtn.classList.remove('pulse'); void bagBtn.offsetWidth; bagBtn.classList.add('pulse'); }
 
 let heldMesh = null;
 const SWING_TIME = 0.28;
@@ -400,6 +415,7 @@ function equip(i) {
 weaponBtn.addEventListener('touchstart', e => { e.preventDefault(); equip((slot + 1) % owned.length); }, { passive: false });
 function pickUp(id) {
   owned.push(id);
+  bagWeapons.textContent = 'WEAPONS: PISTOL' + owned.filter(Boolean).map(w => ', ' + WEAPONS[w].name).join('');
   equip(owned.length - 1);
   banner.textContent = WEAPONS[id].name + '!';
   banner.style.opacity = 1;
@@ -690,6 +706,7 @@ function tick(now) {
       bannerT = 1.1;
       continue;
     }
+    if (elephants && elephants.blocks(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z)) b.life = 0;   // elephants stop shots
     if (SITES.some(s => Math.hypot(b.mesh.position.x - s.x, b.mesh.position.z - s.z) < TEMPLE_BLOCK_R - 1)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
@@ -699,6 +716,7 @@ function tick(now) {
   updateChunks(dt);
   if (rabbits) rabbits.update(dt, player, input.sprint);
   if (deer) deer.update(dt, player, input.sprint);
+  if (elephants) elephants.update(dt, player);
   updateMeat(dt);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
