@@ -7,6 +7,7 @@ import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
+import { addDeer } from './deer.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -160,6 +161,7 @@ loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEac
 // ---------- Wildlife: rabbits ----------
 let rabbits = null;
 addRabbits(scene, { groundAt, sites: SITES }).then(r => { rabbits = r; }).catch(e => console.warn('rabbit model failed', e));
+let deer = null;
 
 // ---------- Player ----------
 const sp = findSpawn();
@@ -289,6 +291,48 @@ function updateLogs(dt) {
     }
   }
 }
+
+// Deer leave a small meat pickup that is collected by walking close to it.
+const MEAT_PER_DEER = 2, MEAT_PICK_R = 1.9;
+const meatEl = document.getElementById('meat');
+let meat = 0;
+const meatGeo = new THREE.IcosahedronGeometry(0.22, 1);
+const meatMat = new THREE.MeshLambertMaterial({ color: 0x9d4935 });
+const fatMat = new THREE.MeshLambertMaterial({ color: 0xe6d2a0 });
+const meatPickups = []; // { x, z, y, mesh, time }
+function dropMeat(x, y, z) {
+  const mesh = new THREE.Group();
+  const cut = new THREE.Mesh(meatGeo, meatMat);
+  cut.scale.set(1.35, 0.72, 0.82);
+  mesh.add(cut);
+  const fat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.08), fatMat);
+  fat.position.set(-0.02, 0.13, 0);
+  mesh.add(fat);
+  mesh.position.set(x, y + 0.22, z);
+  scene.add(mesh);
+  meatPickups.push({ x, z, y, mesh, time: 0 });
+}
+function updateMeat(dt) {
+  for (let i = meatPickups.length - 1; i >= 0; i--) {
+    const pickup = meatPickups[i];
+    pickup.time += dt;
+    pickup.mesh.position.y = pickup.y + 0.22 + Math.sin(pickup.time * 4) * 0.06;
+    if (Math.hypot(pickup.x - player.x, pickup.z - player.z) < MEAT_PICK_R &&
+        Math.abs(pickup.y - player.y) < 2.5) {
+      scene.remove(pickup.mesh);
+      meatPickups.splice(i, 1);
+      meat += MEAT_PER_DEER;
+      meatEl.textContent = 'MEAT: ' + meat;
+      banner.textContent = 'MEAT +' + MEAT_PER_DEER;
+      banner.style.opacity = 1;
+      bannerT = 1.4;
+    }
+  }
+}
+addDeer(scene, { groundAt, sites: SITES }, dropMeat)
+  .then(animals => { deer = animals; })
+  .catch(e => console.warn('deer model failed', e));
+
 let heldMesh = null;
 const SWING_TIME = 0.28;
 const weaponBtn = document.getElementById('btn-weapon');
@@ -319,7 +363,16 @@ function shoot(dirx, dirz, w) {
 // blade reaches the end of its swing: chop small trees in front of the player (weapons with a `cut` size)
 function meleeHit(id) {
   const w = id && WEAPONS[id];
-  if (!w || !w.cut || !treeLOD) return;
+  if (!w) return;
+  if (deer && w.melee) {
+    const hit = deer.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
+    if (hit) {
+      banner.textContent = hit.killed ? 'DEER DOWN' : 'DEER HIT';
+      banner.style.opacity = 1;
+      bannerT = 1.1;
+    }
+  }
+  if (!w.cut || !treeLOD) return;
   const fx = Math.sin(player.face), fz = Math.cos(player.face);
   let n = 0;
   for (const t of T.pine) {
@@ -518,9 +571,20 @@ function tick(now) {
   if (got) pickUp(got);
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
+    const from = { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z };
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.z += b.vz * dt;
     b.life -= dt;
+    const to = { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z };
+    const animalHit = deer && deer.hitBullet(from, to, b.dmg, player.x, player.z);
+    if (animalHit) {
+      scene.remove(b.mesh);
+      bullets.splice(i, 1);
+      banner.textContent = animalHit.killed ? 'DEER DOWN' : 'DEER HIT';
+      banner.style.opacity = 1;
+      bannerT = 1.1;
+      continue;
+    }
     if (SITES.some(s => Math.hypot(b.mesh.position.x - s.x, b.mesh.position.z - s.z) < TEMPLE_BLOCK_R - 1)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
@@ -528,6 +592,8 @@ function tick(now) {
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   updateLogs(dt);
   if (rabbits) rabbits.update(dt, player, input.sprint);
+  if (deer) deer.update(dt, player, input.sprint);
+  updateMeat(dt);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
