@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REGIONS, HALF, biomeAt, heightAt, findSpawn } from './world.js';
 import { canWalk, BLEND_R, TEMPLE_BLOCK_R } from './sites.js';
 
-const MODEL_SCALE = 0.25; // the supplied model is about 6.8 units tall
+const MODEL_HEIGHT = 1.7; // target deer height in game-world meters
 const HERDS = 5;
 const SHOW_R = 110, ACTIVE_R = 145;
 const FLEE_R = 18, FLEE_R_SPRINT = 24, CALM_R = 34;
@@ -33,8 +33,10 @@ export async function loadDeerTemplate() {
   root.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(root);
   const center = bounds.getCenter(new THREE.Vector3());
-  root.scale.setScalar(MODEL_SCALE);
-  root.position.set(-center.x * MODEL_SCALE, -bounds.min.y * MODEL_SCALE, -center.z * MODEL_SCALE);
+  const size = bounds.getSize(new THREE.Vector3());
+  const scale = MODEL_HEIGHT / Math.max(size.y, 0.001);
+  root.scale.setScalar(scale);
+  root.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
   return root;
 }
 
@@ -197,7 +199,7 @@ export function spawnDeer(scene, template, env, onKill = () => {}) {
       let speed;
       if (animal.fleeing) {
         animal.heading = Math.atan2(animal.x - player.x, animal.z - player.z);
-        speed = 7.2;
+        speed = 16.0;
       } else {
         animal.wanderT -= dt;
         if (animal.wanderT <= 0) {
