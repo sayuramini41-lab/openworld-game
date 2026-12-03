@@ -13,6 +13,31 @@ const BODY_R = 1.9;               // solid radius
 const SHOW_R = 160, ANIM_R = 90;
 const HOME_R = 14;
 
+// ---- walking legs: the model only has an idle clip, so while strolling the four legs are swung by hand ----
+// (the idle clip rewrites every leg bone each frame, so this is applied right after mixer.update)
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+function swingBone(bone, axis, angle) {            // rotate a bone about a world-space axis through its own joint
+  if (!bone || !angle) return;
+  _q.setFromAxisAngle(axis, angle);
+  bone.getWorldQuaternion(_q2).premultiply(_q);
+  bone.parent.getWorldQuaternion(_q3).invert();
+  bone.quaternion.copy(_q3.multiply(_q2));
+  bone.updateMatrixWorld(true);
+}
+const SWING = 0.17, BEND = 0.3, FOOT = 0.6;       // radians: leg swing, knee lift, foot kept flat
+// legs: [{ bones: [upper, lower, foot], phase }], axis: world-space side-to-side axis (positive = foot backwards)
+export function poseLegs(legs, axis, gait, blend) {
+  for (const leg of legs) {
+    const ph = gait + leg.phase * Math.PI * 2;
+    const swing = SWING * Math.cos(ph) * blend;
+    const bend = BEND * Math.max(0, Math.sin(ph)) * blend;   // knee bends while the leg swings forward
+    swingBone(leg.bones[0], axis, swing);
+    swingBone(leg.bones[1], axis, bend);
+    swingBone(leg.bones[2], axis, -(swing + bend) * FOOT);
+  }
+}
+
+const _ax = new THREE.Vector3();
 const rnd = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 export async function addElephants(scene, env) {
@@ -64,7 +89,15 @@ export async function addElephants(scene, env) {
       const action = mixer.clipAction(clip);
       action.time = random() * clip.duration;
       action.play();
+      const bone = re => { let f = null; model.traverse(o => { if (!f && o.isBone && re.test(o.name)) f = o; }); return f; };
+      const legs = [   // lateral walk: rear left, front left, rear right, front right
+        { phase: 0,    bones: [bone(/L_Thigh/), bone(/L_Calf/), bone(/L_Foot/)] },
+        { phase: 0.25, bones: [bone(/L_UpperArm/), bone(/L_Forearm/), bone(/L_Hand/)] },
+        { phase: 0.5,  bones: [bone(/R_Thigh/), bone(/R_Calf/), bone(/R_Foot/)] },
+        { phase: 0.75, bones: [bone(/R_UpperArm/), bone(/R_Forearm/), bone(/R_Hand/)] }
+      ].filter(l => l.bones.every(Boolean));
       const a = {
+        legs, gait: random() * 6.283, blend: 0, freq: 0.7 * (HEIGHT / MODEL_H) / size,
         group, wrap, mixer, x, z, y: groundAt(x, z), homeX: home.x, homeZ: home.z,
         heading: random() * 6.283, target: 0, walking: false, wanderT: random() * 4, time: random() * 10,
         r: BODY_R * (calf ? 0.6 : 1), h: HEIGHT * (calf ? 0.62 : 1)
@@ -90,7 +123,8 @@ export async function addElephants(scene, env) {
       const dist = Math.hypot(a.x - player.x, a.z - player.z);
       a.group.visible = dist < SHOW_R;
       if (dist > SHOW_R) continue;
-      if (dist < ANIM_R) a.mixer.update(dt);
+      const animated = dist < ANIM_R;
+      if (animated) a.mixer.update(dt);
       a.time += dt;
 
       // solid: push the player out of the elephant
@@ -118,9 +152,16 @@ export async function addElephants(scene, env) {
         }
         if (!moved) { a.walking = false; a.wanderT = 1; }
       }
+      a.blend += ((moved ? 1 : 0) - a.blend) * Math.min(1, dt * 3);
+      if (a.blend > 0.02) a.gait += dt * a.freq * Math.PI * 2;
       a.group.position.set(a.x, a.y, a.z);
       a.group.rotation.y = a.heading;
-      a.wrap.rotation.z = moved ? Math.sin(a.time * 2.6) * 0.025 : 0;     // gentle sway while strolling
+      a.wrap.rotation.z = Math.sin(a.gait) * 0.03 * a.blend;              // body sways with the steps
+      a.wrap.position.y = (0.05 + Math.abs(Math.sin(a.gait * 2 + 0.6)) * 0.03) * a.blend;   // small lift keeps hooves above the ground
+      if (animated && a.blend > 0.02 && a.legs.length === 4) {
+        a.group.updateMatrixWorld(true);
+        poseLegs(a.legs, _ax.set(Math.cos(a.heading), 0, -Math.sin(a.heading)), a.gait, a.blend);
+      }
     }
   }
 
