@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
@@ -127,9 +128,9 @@ inst(T.dead, [
   { geo: new THREE.CylinderGeometry(0.12, 0.3, 3.4, 5).translate(0, 1.7, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.05, 0.1, 1.5, 4).rotateZ(-1.0).translate(0.55, 2.7, 0), perInstance: true }
 ], { lean: 0.6 });
-inst(T.rock, [
+const rockMesh = inst(T.rock, [
   { geo: new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1), perInstance: true }
-], { yoff: 0.2 });
+], { yoff: 0.2 })[0];
 
 // ---------- Character (low-poly, faces +Z) ----------
 function box(w, h, d, color) {
@@ -292,6 +293,58 @@ function updateLogs(dt) {
   }
 }
 
+// ---------- Rocks: the hammer smashes them into stone chunks ----------
+const stoneEl = document.getElementById('stone');
+let stone = 0, rocksSmashed = 0;
+const chunkGeo = new THREE.IcosahedronGeometry(0.22, 0);
+const chunks = []; // { mesh, vx, vy, vz, life, spin }
+function smashRock(t, i) {
+  t.broken = true;
+  Mx.compose(P.set(t.x, t.y, t.z), Q.identity(), S.set(0, 0, 0));   // zero scale = gone
+  rockMesh.setMatrixAt(i, Mx);
+  rockMesh.instanceMatrix.needsUpdate = true;
+  const mat = new THREE.MeshLambertMaterial({ color: t.col ?? 0x777777 });
+  const n = Math.min(10, 4 + Math.round(t.s * 2));
+  for (let k = 0; k < n; k++) {
+    const m = new THREE.Mesh(chunkGeo, mat);
+    m.scale.setScalar(0.4 + Math.random() * Math.min(1.6, t.s));
+    m.position.set(t.x, t.y + 0.4 * t.s, t.z);
+    scene.add(m);
+    const a = Math.random() * 6.283, v = 2 + Math.random() * 4;
+    chunks.push({ mesh: m, vx: Math.cos(a) * v, vy: 3 + Math.random() * 4, vz: Math.sin(a) * v, life: 1.1 + Math.random() * 0.5, spin: Math.random() * 8 });
+  }
+}
+function updateChunks(dt) {
+  for (let i = chunks.length - 1; i >= 0; i--) {
+    const c = chunks[i];
+    c.life -= dt;
+    c.vy -= 20 * dt;
+    c.mesh.position.x += c.vx * dt; c.mesh.position.y += c.vy * dt; c.mesh.position.z += c.vz * dt;
+    const gy = groundAt(c.mesh.position.x, c.mesh.position.z);
+    if (c.mesh.position.y < gy + 0.1) { c.mesh.position.y = gy + 0.1; c.vy = 0; c.vx *= 0.8; c.vz *= 0.8; }
+    c.mesh.rotation.x += c.spin * dt;
+    if (c.life < 0.3) c.mesh.scale.multiplyScalar(Math.max(0, 1 - dt * 4));
+    if (c.life <= 0) { scene.remove(c.mesh); chunks.splice(i, 1); }
+  }
+}
+function smashRocks(w) {
+  const fx = Math.sin(player.face), fz = Math.cos(player.face);
+  let n = 0, got = 0;
+  for (let i = 0; i < T.rock.length; i++) {
+    const t = T.rock[i];
+    if (t.broken || Math.abs(t.y - player.y) > 3) continue;
+    const dx = t.x - player.x, dz = t.z - player.z, d = Math.hypot(dx, dz);
+    if (d - t.s > w.range || (d > t.s + 0.8 && (dx * fx + dz * fz) / d < 0.35)) continue;   // in reach and in front
+    smashRock(t, i);
+    got += Math.max(1, Math.round(t.s));
+    if (++n >= 3) break;
+  }
+  if (n) {
+    rocksSmashed += n; stone += got; stoneEl.textContent = 'STONE: ' + stone;
+    banner.textContent = 'ROCK SMASHED  +' + got + ' STONE'; banner.style.opacity = 1; bannerT = 1.2;
+  }
+}
+
 // Deer leave a small meat pickup that is collected by walking close to it.
 const MEAT_PER_DEER = 2, MEAT_PICK_R = 1.9;
 const meatEl = document.getElementById('meat');
@@ -352,12 +405,27 @@ function pickUp(id) {
   banner.style.opacity = 1;
   bannerT = 2.5;
 }
+const arrowGeo = (() => {   // shaft + head + fletching, pointing along +Z
+  const shaft = new THREE.CylinderGeometry(0.018, 0.018, 0.9, 5).rotateX(Math.PI / 2);
+  const head = new THREE.ConeGeometry(0.05, 0.2, 5).rotateX(Math.PI / 2).translate(0, 0, 0.55);
+  const fin = new THREE.BoxGeometry(0.1, 0.005, 0.16).translate(0, 0, -0.38);
+  const fin2 = fin.clone().rotateZ(Math.PI / 2);
+  return mergeGeometries([shaft, head, fin, fin2]);
+})();
+const arrowMat = new THREE.MeshLambertMaterial({ color: 0xcaa56a, emissive: 0x332211 });
 function shoot(dirx, dirz, w) {
-  const mat = w.color ? (shotMats[w.name] ||= new THREE.MeshBasicMaterial({ color: w.color })) : bulletMat;
-  const b = new THREE.Mesh(bulletGeo, mat);
+  let b;
+  if (w.arrow) {
+    b = new THREE.Mesh(arrowGeo, arrowMat);
+    b.rotation.y = Math.atan2(dirx, dirz);
+  } else {
+    const mat = w.color ? (shotMats[w.name] ||= new THREE.MeshBasicMaterial({ color: w.color })) : bulletMat;
+    b = new THREE.Mesh(bulletGeo, mat);
+    if (w.tracer) { b.scale.set(0.6, 0.6, 5); b.rotation.y = Math.atan2(dirx, dirz); }   // long glowing streak
+  }
   b.position.set(player.x + dirx * 0.9, player.y + 1.25, player.z + dirz * 0.9);
   scene.add(b);
-  bullets.push({ mesh: b, vx: dirx * w.speed, vz: dirz * w.speed, life: 1.2, dmg: w.dmg });
+  bullets.push({ mesh: b, vx: dirx * w.speed, vz: dirz * w.speed, life: w.life || 1.2, dmg: w.dmg });
 }
 
 // blade reaches the end of its swing: chop small trees in front of the player (weapons with a `cut` size)
@@ -372,6 +440,7 @@ function meleeHit(id) {
       bannerT = 1.1;
     }
   }
+  if (w.smash) smashRocks(w);
   if (!w.cut || !treeLOD) return;
   const fx = Math.sin(player.face), fz = Math.cos(player.face);
   let n = 0;
@@ -591,6 +660,7 @@ function tick(now) {
 
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   updateLogs(dt);
+  updateChunks(dt);
   if (rabbits) rabbits.update(dt, player, input.sprint);
   if (deer) deer.update(dt, player, input.sprint);
   updateMeat(dt);

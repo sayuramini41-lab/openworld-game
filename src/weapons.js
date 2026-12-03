@@ -1,4 +1,4 @@
-// The 8 temple weapons. Katana is a GLB model; the others are small meshes built here.
+// The 8 temple weapons. Katana, hammer, bow and rifle are GLB models; the others are small meshes built here.
 // Every model has its grip at the origin and points along +Y.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -8,11 +8,11 @@ export const WEAPONS = {
   katana:   { name: 'KATANA',   temple: 'plains',  melee: true, range: 2.6, dmg: 34, cd: 0.45, cut: 1.2 },
   spear:    { name: 'SPEAR',    temple: 'forest',  melee: true, range: 3.6, dmg: 25, cd: 0.55 },
   axe:      { name: 'AXE',      temple: 'snow',    melee: true, range: 2.3, dmg: 45, cd: 0.8 },
-  hammer:   { name: 'HAMMER',   temple: 'volcano', melee: true, range: 2.5, dmg: 60, cd: 1.1 },
+  hammer:   { name: 'HAMMER',   temple: 'volcano', melee: true, range: 2.5, dmg: 60, cd: 1.1, smash: true },  // smash: breaks rocks
   trident:  { name: 'TRIDENT',  temple: 'isle',    melee: true, range: 3.3, dmg: 35, cd: 0.6 },
-  bow:      { name: 'BOW',      temple: 'jungle',  speed: 55,  dmg: 30, cd: 0.7,  color: 0x9a6a30 },
+  bow:      { name: 'BOW',      temple: 'jungle',  speed: 60,  dmg: 30, cd: 0.7,  color: 0x9a6a30, arrow: true, life: 1.6 },
   shuriken: { name: 'SHURIKEN', temple: 'swamp',   speed: 40,  dmg: 15, cd: 0.25, color: 0xbfc8d0 },
-  rifle:    { name: 'RIFLE',    temple: 'desert',  speed: 110, dmg: 18, cd: 0.1,  color: 0xff9a20 }
+  rifle:    { name: 'RIFLE',    temple: 'desert',  speed: 110, dmg: 18, cd: 0.1,  color: 0xff9a20, tracer: true }
 };
 // the pistol the character starts with
 export const PISTOL = { name: 'PISTOL', speed: 70, dmg: 10, cd: 0.16 };
@@ -51,6 +51,24 @@ const build = {
   rifle(g) { part(g, box(0.09, 0.75, 0.13), DARK, 0, 0.18); part(g, rod(0.025, 0.45), 0x555a60, 0, 0.75); part(g, box(0.08, 0.28, 0.1), WOOD, 0, -0.3); part(g, box(0.06, 0.1, 0.24), DARK, 0, 0.2, -0.13); }
 };
 
+// GLB weapons are pre-scaled (metres) with the grip at the origin, pointing along +Y (guns: top is -Z, bow: opening faces +Z).
+// The procedural mesh is shown straight away and swapped for the model once it has loaded.
+const glbCache = {};
+function glbWeapon(g, file, emissive = 0x222222) {
+  glbCache[file] ||= new GLTFLoader().loadAsync('./models/' + file).then(gltf => {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      o.material = new THREE.MeshLambertMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, emissive, side: THREE.DoubleSide });
+    });
+    return gltf.scene;
+  });
+  glbCache[file].then(model => {
+    for (const c of [...g.children]) g.remove(c);
+    g.add(model.clone());
+  }).catch(e => console.warn(file + ' failed', e));
+}
+
 let katanaP = null;
 function katana(g) {
   katanaP ||= new GLTFLoader().loadAsync('./models/katana.glb').then(gltf => {
@@ -70,9 +88,12 @@ function katana(g) {
   }).catch(e => console.warn('katana model failed', e));
 }
 
+const GLB = { hammer: 'hammer.glb', bow: 'bow.glb', rifle: 'rifle.glb' };
+
 export function makeWeapon(id) {
   const g = new THREE.Group();
-  if (id === 'katana') katana(g); else build[id]?.(g);
+  if (id === 'katana') katana(g);
+  else { build[id]?.(g); if (GLB[id]) glbWeapon(g, GLB[id]); }
   return g;
 }
 
