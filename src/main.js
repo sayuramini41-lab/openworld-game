@@ -255,6 +255,35 @@ const shotMats = {};
 const owned = [null];      // null = the starting pistol
 let slot = 0, swingT = -1; // swingT: melee swing progress 0..1
 let swingHit = true, treesCut = 0; // swingHit: this swing has already been checked for hits
+
+// ---------- Firewood: a chopped tree leaves a bundle of logs that is collected by walking up to it ----------
+const WOOD_PER_TREE = 3, WOOD_PICK_R = 1.8;
+const woodEl = document.getElementById('wood');
+let wood = 0;
+const logMat = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+const logGeo = new THREE.CylinderGeometry(0.13, 0.13, 1.5, 7).rotateZ(Math.PI / 2);
+const logs = [];   // { x, z, y, delay, mesh }
+function dropLogs(x, z, y, delay) {
+  const g = new THREE.Group();
+  [[0, 0.13, 0], [0.3, 0.13, 0.28], [0.15, 0.36, 0.14]].forEach(([px, py, pz], i) => {
+    const l = new THREE.Mesh(logGeo, logMat);
+    l.position.set(px, py, pz); l.rotation.y = i * 0.35 - 0.3; g.add(l);
+  });
+  g.position.set(x, y, z); g.rotation.y = Math.random() * 6.28; g.visible = false;
+  scene.add(g);
+  logs.push({ x, z, y, delay, mesh: g });
+}
+function updateLogs(dt) {
+  for (let i = logs.length - 1; i >= 0; i--) {
+    const l = logs[i];
+    if (l.delay > 0) { l.delay -= dt; if (l.delay <= 0) l.mesh.visible = true; continue; }   // appear once the tree has fallen
+    if (Math.hypot(l.x - player.x, l.z - player.z) < WOOD_PICK_R && Math.abs(l.y - player.y) < 2.5) {
+      scene.remove(l.mesh); logs.splice(i, 1);
+      wood += WOOD_PER_TREE; woodEl.textContent = 'WOOD: ' + wood;
+      banner.textContent = 'WOOD +' + WOOD_PER_TREE; banner.style.opacity = 1; bannerT = 1;
+    }
+  }
+}
 let heldMesh = null;
 const SWING_TIME = 0.28;
 const weaponBtn = document.getElementById('btn-weapon');
@@ -292,7 +321,9 @@ function meleeHit(id) {
     if (t.cut || t.s > w.cut || Math.abs(t.y - player.y) > 3) continue;
     const dx = t.x - player.x, dz = t.z - player.z, d = Math.hypot(dx, dz);
     if (d > w.range + 0.6 || (d > 0.8 && (dx * fx + dz * fz) / d < 0.35)) continue;   // in reach and in front
-    treeLOD.fell(t, d > 0.01 ? dx / d : fx, d > 0.01 ? dz / d : fz);
+    const ux = d > 0.01 ? dx / d : fx, uz = d > 0.01 ? dz / d : fz;
+    treeLOD.fell(t, ux, uz);
+    dropLogs(t.x + ux * 1.8, t.z + uz * 1.8, groundAt(t.x + ux * 1.8, t.z + uz * 1.8), 0.9);
     if (++n >= 4) break;
   }
   if (n) { treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
@@ -490,6 +521,7 @@ function tick(now) {
   }
 
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
+  updateLogs(dt);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);

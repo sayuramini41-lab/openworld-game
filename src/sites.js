@@ -4,8 +4,8 @@ import { templeSurface, BLOCKED } from './templeWalk.js';
 
 export const FLAT_R = 17, BLEND_R = 28;   // flat pad under a temple, then blend into the terrain
 export const TEMPLE_BLOCK_R = 6.2;        // the temple itself is solid
-export const MAX_SLOPE = 0.75;            // about 37 degrees
-export const MAX_ALT = 30;                // mountain tops are out of reach
+export const MAX_SLOPE = 1.2;             // about 50 degrees: steep volcano / mountain sides can be climbed, cliffs cannot
+export const MAX_ALT = Infinity;          // no height limit: every summit can be reached
 export const STEP_UP = 0.55;              // highest step the player can walk up (temple stairs are ~0.3)
 
 // Walkable path to the island temple, which the sea cuts off.

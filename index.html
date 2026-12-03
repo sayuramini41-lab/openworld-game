@@ -29,6 +29,7 @@
     #bigmap canvas { border: 3px solid #e8d9a8; border-radius: 6px; box-shadow: 0 0 20px #000; }
     #bigmap-close { color: #fff; font: 12px sans-serif; margin-top: 6px; text-shadow: 0 0 4px #000; }
 
+    #wood { position: fixed; top: calc(96px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; box-sizing: border-box; text-align: center; padding: 6px 12px; border-radius: 16px; background: rgba(0,0,0,.45); color: #e8b878; font: bold 12px sans-serif; pointer-events: none; }
     #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); color: #ffd84a; font: bold 12px sans-serif; }
   </style>
 </head>
@@ -39,6 +40,7 @@
   <div id="hud">FPS: --</div>
   <div id="banner"></div>
   <button id="btn-weapon" class="ui">PISTOL</button>
+  <div id="wood">WOOD: 0</div>
 
   <div id="joy-base"><div id="joy-knob"></div></div>
   <div class="btn" id="btn-jump">JUMP</div>
