@@ -413,7 +413,7 @@ const arrowGeo = (() => {   // shaft + head + fletching, pointing along +Z
   return mergeGeometries([shaft, head, fin, fin2]);
 })();
 const arrowMat = new THREE.MeshLambertMaterial({ color: 0xcaa56a, emissive: 0x332211 });
-function shoot(dirx, dirz, w) {
+function shoot(dirx, dirz, w, lock) {
   let b;
   if (w.arrow) {
     b = new THREE.Mesh(arrowGeo, arrowMat);
@@ -424,9 +424,37 @@ function shoot(dirx, dirz, w) {
     if (w.tracer) { b.scale.set(0.6, 0.6, 5); b.rotation.y = Math.atan2(dirx, dirz); }   // long glowing streak
   }
   b.position.set(player.x + dirx * 0.9, player.y + 1.25, player.z + dirz * 0.9);
+  // with a locked target the shot also climbs / drops so it reaches the animal's body
+  let vy = 0;
+  if (lock) {
+    const dx = lock.x - b.position.x, dz = lock.z - b.position.z, h = Math.hypot(dx, dz) || 1;
+    vy = ((lock.y + 0.9 - b.position.y) / h) * w.speed * (Math.hypot(dirx, dirz) || 1);
+  }
+  if (w.arrow || w.tracer) b.lookAt(b.position.x + dirx * w.speed, b.position.y + vy, b.position.z + dirz * w.speed);
   scene.add(b);
-  bullets.push({ mesh: b, vx: dirx * w.speed, vz: dirz * w.speed, life: w.life || 1.2, dmg: w.dmg });
+  bullets.push({ mesh: b, vx: dirx * w.speed, vy, vz: dirz * w.speed, life: w.life || 1.2, dmg: w.dmg });
 }
+
+// ranged aim assist: the animal closest to the aim line (in front of the player and in range) gets locked
+function findAimTarget(ax, az, range) {
+  if (!deer || !deer.deer) return null;
+  let best = null, bestScore = Infinity;
+  for (const a of deer.deer) {
+    if (!a.alive) continue;
+    const dx = a.x - player.x, dz = a.z - player.z;
+    const fwd = dx * ax + dz * az;
+    if (fwd < 1 || fwd > range) continue;
+    const side = Math.abs(dx * az - dz * ax);
+    if (side > 2 + fwd * 0.13) continue;           // about 7 degrees plus a body width
+    const score = side / (1 + fwd * 0.05) + fwd * 0.01;
+    if (score < bestScore) { bestScore = score; best = a; }
+  }
+  return best;
+}
+const lockEl = document.getElementById('lock');
+const _lp = new THREE.Vector3();
+let lockT = null;
+
 
 // blade reaches the end of its swing: chop small trees in front of the player (weapons with a `cut` size)
 function meleeHit(id) {
@@ -623,14 +651,20 @@ function tick(now) {
   if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
   else player.onGround = false;
 
-  const aimX = -sin, aimZ = -cos;
+  let aimX = -sin, aimZ = -cos;
+  const curW = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
+  lockT = curW.melee ? null : findAimTarget(aimX, aimZ, curW.speed * (curW.life || 1.2));
+  if (lockT) {   // turn the shot toward the locked animal
+    const ldx = lockT.x - player.x, ldz = lockT.z - player.z, lh = Math.hypot(ldx, ldz) || 1;
+    aimX = ldx / lh; aimZ = ldz / lh;
+  }
   fireCd -= dt;
   if (input.fire) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
-      const w = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
+      const w = curW;
       if (w.melee) { swingT = 0; swingHit = false; }
-      else shoot(aimX, aimZ, w);
+      else shoot(aimX, aimZ, w, lockT);
       fireCd = w.cd;
     }
   }
@@ -643,6 +677,8 @@ function tick(now) {
     const from = { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z };
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.z += b.vz * dt;
+    b.mesh.position.y += (b.vy || 0) * dt;
+    if (b.mesh.position.y < groundAt(b.mesh.position.x, b.mesh.position.z)) b.life = 0;   // hit the ground
     b.life -= dt;
     const to = { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z };
     const animalHit = deer && deer.hitBullet(from, to, b.dmg, player.x, player.z);
@@ -696,6 +732,14 @@ function tick(now) {
   camera.position.set(player.x + (cx - player.x) * k, hy + (cy - hy) * k, player.z + (cz - player.z) * k);
   camera.lookAt(player.x, player.y + 1.5, player.z);
 
+  if (lockEl) {
+    if (lockT) {
+      _lp.set(lockT.x, lockT.y + 0.9, lockT.z).project(camera);
+      lockEl.style.display = _lp.z < 1 ? 'block' : 'none';
+      lockEl.style.left = ((_lp.x + 1) / 2 * innerWidth) + 'px';
+      lockEl.style.top = ((1 - _lp.y) / 2 * innerHeight) + 'px';
+    } else lockEl.style.display = 'none';
+  }
   renderer.render(scene, camera);
   drawMinimap();
   if (bigOpen) drawBigMap();

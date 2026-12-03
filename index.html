@@ -32,6 +32,9 @@
     #wood { position: fixed; top: calc(96px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; box-sizing: border-box; text-align: center; padding: 6px 12px; border-radius: 16px; background: rgba(0,0,0,.45); color: #e8b878; font: bold 12px sans-serif; pointer-events: none; }
     #meat { position: fixed; top: calc(138px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; box-sizing: border-box; text-align: center; padding: 6px 12px; border-radius: 16px; background: rgba(0,0,0,.45); color: #f1b5a0; font: bold 12px sans-serif; pointer-events: none; }
     #stone { position: fixed; top: calc(138px + env(safe-area-inset-top)); right: calc(134px + env(safe-area-inset-right)); min-width: 92px; box-sizing: border-box; text-align: center; padding: 6px 12px; border-radius: 16px; background: rgba(0,0,0,.45); color: #c9ccd4; font: bold 12px sans-serif; pointer-events: none; }
+    #lock { position: fixed; display: none; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ff3b3b; border-radius: 50%; box-shadow: 0 0 8px #000, inset 0 0 6px rgba(255,59,59,.5); pointer-events: none; z-index: 5; }
+    #lock::before, #lock::after { content: ''; position: absolute; background: #ff3b3b; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    #lock::before { width: 3px; height: 62px; } #lock::after { width: 62px; height: 3px; }
     #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); color: #ffd84a; font: bold 12px sans-serif; }
   </style>
 </head>
@@ -41,6 +44,7 @@
   <div id="hp"><div id="hp-fill"></div></div>
   <div id="hud">FPS: --</div>
   <div id="banner"></div>
+  <div id="lock"></div>
   <button id="btn-weapon" class="ui">PISTOL</button>
   <div id="wood">WOOD: 0</div>
   <div id="meat">MEAT: 0</div>
