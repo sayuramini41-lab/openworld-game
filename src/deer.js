@@ -224,9 +224,16 @@ export function spawnDeer(scene, template, env, onKill = () => {}) {
         if (animal.fleeing) animal.heading += Math.PI * (0.65 + random() * 0.7);
       }
 
-      const bob = animal.fleeing ? Math.abs(Math.sin(animal.time * 11)) * 0.09 : Math.sin(animal.time * 2.2) * 0.025;
+      // The model is a static mesh (no skeleton), so fake a gallop / graze with body motion.
+      const gait = animal.time * 11;
+      const bob = animal.fleeing ? Math.abs(Math.sin(gait)) * 0.16 : Math.sin(animal.time * 2.2) * 0.025;
       animal.group.position.set(animal.x, animal.y + bob, animal.z);
       animal.group.rotation.y = animal.heading;
+      const body = animal.group.children[0];
+      if (body) {
+        body.rotation.x = animal.fleeing ? Math.sin(gait) * 0.12 - 0.05 : Math.sin(animal.time * 1.4) * 0.02;
+        body.rotation.z = animal.fleeing ? Math.sin(gait * 0.5) * 0.07 : 0;
+      }
     }
   }
 
