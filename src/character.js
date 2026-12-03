@@ -134,8 +134,16 @@ export async function loadHero(parent) {
       aimBone(rArm, rFore, aimDir, fireW);
       aimBone(rFore, rHand, aimDir, fireW);
     }
+    // melee swing: raise the arm, then chop down in front
+    if (s.swing >= 0 && rArm && rFore && rHand) {
+      parent.updateWorldMatrix(true, false);
+      const a = -0.9 + s.swing * 1.9; // elevation: up -> down
+      aimDir.set(0, -Math.sin(a), Math.cos(a)).transformDirection(parent.matrixWorld);
+      aimBone(rArm, rFore, aimDir, 0.9);
+      aimBone(rFore, rHand, aimDir, 0.9);
+    }
     if (rHand) {
-      gun.visible = fireW > 0.3;
+      gun.visible = fireW > 0.3 && !s.noGun;
       if (gun.visible) {
         rHand.getWorldPosition(handP);
         parent.worldToLocal(handP);

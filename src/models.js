@@ -50,7 +50,7 @@ export async function useRealPalms(scene, palmList, oldMeshes) {
 }
 
 // Add a few pine-forest clumps inside the forest region (Greenvale)
-export async function addPineClumps(scene, count = 10) {
+export async function addPineClumps(scene, count = 10, avoid = []) {
   const root = await load('pine_forest.glb');
   const forest = REGIONS.findIndex(r => r.id === 'forest');
   const ps = parts(root);
@@ -62,6 +62,7 @@ export async function addPineClumps(scene, count = 10) {
     const r = REGIONS[forest];
     const x = r.cx + (rnd() * 2 - 1) * r.R, z = r.cz + (rnd() * 2 - 1) * r.R;
     if (biomeAt(x, z) !== forest) continue;
+    if (avoid.some(s => Math.hypot(s.x - x, s.z - z) < 40)) continue;
     const h = heightAt(x, z);
     if (h < 3) continue;
     // reject steep spots so the clump doesn't float

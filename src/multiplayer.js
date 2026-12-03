@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Peer } from 'peerjs';
 import { loadHero } from './character.js';
+import { WEAPONS, makeWeapon, holdWeapon } from './weapons.js';
 
-const PORT = 8765, MAX_PLAYERS = 8, SEND_EVERY = 1 / 15, DAMAGE = 10;
+const PORT = 8765, MAX_PLAYERS = 8, SEND_EVERY = 1 / 15, MAX_DAMAGE = 60;
 const PREFIX = 'owg-sayura-';
 const LanServer = window.__LanServer || registerPlugin('LanServer'); // __LanServer: browser tests
 const $ = id => document.getElementById(id);
@@ -63,7 +64,7 @@ export function initMultiplayer({ scene, player, spawn, groundAt }) {
     } else if (m.t === 'bye') {
       removePeer(m.id);
     } else if (m.t === 'hit' && m.to === myId) {
-      setHp(Math.max(0, hp - DAMAGE));
+      setHp(Math.max(0, hp - Math.min(MAX_DAMAGE, Math.max(0, num(m.dmg)))));
       if (hp === 0) {
         player.x = spawn.x; player.z = spawn.z; player.y = groundAt(spawn.x, spawn.z); player.vy = 0;
         setHp(100);
@@ -200,15 +201,24 @@ export function initMultiplayer({ scene, player, spawn, groundAt }) {
   return {
     positions: () => [...peers.values()].map(p => p.group.position),
     // true if a bullet at `pos` hits someone
-    hitTest(pos) {
+    hitTest(pos, dmg) {
       for (const [id, p] of peers) {
         const g = p.group.position;
         if (Math.hypot(pos.x - g.x, pos.z - g.z) < 0.7 && pos.y > g.y && pos.y < g.y + 2) {
-          net?.send({ t: 'hit', id: myId, to: id });
+          net?.send({ t: 'hit', id: myId, to: id, dmg });
           return true;
         }
       }
       return false;
+    },
+    // hit everyone within `range` in front of the player
+    melee(dx, dz, range, dmg) {
+      for (const [id, p] of peers) {
+        const ox = p.group.position.x - player.x, oz = p.group.position.z - player.z, d = Math.hypot(ox, oz);
+        if (d > range || Math.abs(p.group.position.y - player.y) > 2) continue;
+        if (d > 0.3 && (ox * dx + oz * dz) / d < 0.4) continue;
+        net?.send({ t: 'hit', id: myId, to: id, dmg });
+      }
     },
     update(dt, anim) {
       if (!net) return;
@@ -226,7 +236,15 @@ export function initMultiplayer({ scene, player, spawn, groundAt }) {
         g.position.z += (num(s.z) - g.position.z) * k;
         const d = Math.atan2(Math.sin(num(s.f) - g.rotation.y), Math.cos(num(s.f) - g.rotation.y));
         g.rotation.y += d * k;
-        p.rig?.update(dt, s);
+        p.rig?.update(dt, { ...s, swing: Number.isFinite(s.swing) ? s.swing : -1 });
+        const w = typeof s.w === 'string' && Object.hasOwn(WEAPONS, s.w) ? s.w : null;
+        if (w !== p.weaponId) {
+          if (p.weapon) g.remove(p.weapon);
+          p.weapon = w ? makeWeapon(w) : null;
+          if (p.weapon) g.add(p.weapon);
+          p.weaponId = w;
+        }
+        if (p.weapon) holdWeapon(p.weapon, g, p.rig, w, Number.isFinite(s.swing) ? s.swing : -1);
       }
     }
   };

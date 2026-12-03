@@ -3,6 +3,9 @@ import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './wo
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
 import { initMultiplayer } from './multiplayer.js';
+import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
+import { addTemples } from './temples.js';
+import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -24,6 +27,7 @@ scene.add(sun);
 
 // ---------- Terrain ----------
 const SEG = 200;
+const SITES = templeSites();
 const terrainGeo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
 terrainGeo.rotateX(-Math.PI / 2);
 {
@@ -32,8 +36,10 @@ terrainGeo.rotateX(-Math.PI / 2);
   const o = { h: 0, biome: 0, r: 0, g: 0, b: 0 };
   for (let i = 0; i < pos.count; i++) {
     sample(pos.getX(i), pos.getZ(i), o, true);
-    pos.setY(i, o.h);
-    colors[i * 3] = o.r; colors[i * 3 + 1] = o.g; colors[i * 3 + 2] = o.b;
+    const y = flatten(SITES, pos.getX(i), pos.getZ(i), o.h);
+    pos.setY(i, y);
+    const sand = o.h < 0.4 && y > 0.4; // sandbar raised out of the sea
+    colors[i * 3] = sand ? 0.9 : o.r; colors[i * 3 + 1] = sand ? 0.82 : o.g; colors[i * 3 + 2] = sand ? 0.56 : o.b;
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
@@ -61,6 +67,8 @@ scene.add(water);
 // ---------- Vegetation / rocks (instanced) ----------
 const T = scatter();
 // sit every tree / rock exactly on the rendered ground
+// no trees or rocks growing through a temple
+for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6));
 for (const k in T) T[k].forEach(t => { t.y = groundAt(t.x, t.z); });
 const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
 
@@ -98,7 +106,7 @@ const palmMeshes = inst(T.palm, [
 ], { lean: 0.5 });
 // real 3D models (optimized GLB); if loading fails the low-poly shapes stay
 useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model failed', e));
-addPineClumps(scene, 10).catch(e => console.warn('pine model failed', e));
+addPineClumps(scene, 10, SITES).catch(e => console.warn('pine model failed', e));
 // real mango/jasmine tree replaces the cone trees near the player (LOD)
 let treeLOD = null;
 useRealTrees(scene, T.pine, pineMeshes).then(fn => { treeLOD = fn; treeLOD(player.x, player.z, true); }).catch(e => console.warn('tree model failed', e));
@@ -232,15 +240,41 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('gesturestart', e => e.preventDefault());
 
 // ---------- Bullets ----------
+const temples = addTemples(scene, SITES);
 const bulletGeo = new THREE.SphereGeometry(0.12, 6, 6);
 const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe14a });
 const bullets = [];
 let fireCd = 0;
-function shoot(dirx, dirz) {
-  const b = new THREE.Mesh(bulletGeo, bulletMat);
+const shotMats = {};
+
+// ---------- Weapons ----------
+const owned = [null];      // null = the starting pistol
+let slot = 0, swingT = -1; // swingT: melee swing progress 0..1
+let heldMesh = null;
+const SWING_TIME = 0.28;
+const weaponBtn = document.getElementById('btn-weapon');
+function equip(i) {
+  slot = i;
+  if (heldMesh) { hero.remove(heldMesh); heldMesh = null; }
+  const id = owned[slot];
+  if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
+  swingT = -1;
+  weaponBtn.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
+}
+weaponBtn.addEventListener('touchstart', e => { e.preventDefault(); equip((slot + 1) % owned.length); }, { passive: false });
+function pickUp(id) {
+  owned.push(id);
+  equip(owned.length - 1);
+  banner.textContent = WEAPONS[id].name + '!';
+  banner.style.opacity = 1;
+  bannerT = 2.5;
+}
+function shoot(dirx, dirz, w) {
+  const mat = w.color ? (shotMats[w.name] ||= new THREE.MeshBasicMaterial({ color: w.color })) : bulletMat;
+  const b = new THREE.Mesh(bulletGeo, mat);
   b.position.set(player.x + dirx * 0.9, player.y + 1.25, player.z + dirz * 0.9);
   scene.add(b);
-  bullets.push({ mesh: b, vx: dirx * 70, vz: dirz * 70, life: 1.2 });
+  bullets.push({ mesh: b, vx: dirx * w.speed, vz: dirz * w.speed, life: 1.2, dmg: w.dmg });
 }
 
 // ---------- Map (minimap + full map) ----------
@@ -285,6 +319,14 @@ function drawMinimap() {
   const s = WORLD * k;
   mm.drawImage(mapImg, -(player.x + HALF) * k, -(player.z + HALF) * k, s, s);
   mm.restore();
+  // temples
+  mm.fillStyle = '#ffd84a';
+  for (const p of SITES) {
+    const dx = (p.x - player.x) * k, dz = (p.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) mm.fillRect(MM / 2 + x - 4, MM / 2 + y - 4, 8, 8);
+  }
   // other players
   mm.fillStyle = '#ff4040';
   for (const p of mp.positions()) {
@@ -315,6 +357,14 @@ bigBase.width = bigBase.height = BM;
     c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(r.name, x, y);
     c.fillStyle = '#fff'; c.fillText(r.name, x, y);
   }
+  c.fillStyle = '#ffd84a'; c.strokeStyle = '#000';
+  for (const s of SITES) {
+    const x = (s.x + HALF) / WORLD * BM, y = (s.z + HALF) / WORLD * BM;
+    c.lineWidth = 2; c.fillRect(x - 6, y + 6, 12, 12); c.strokeRect(x - 6, y + 6, 12, 12);
+  }
+  c.font = '11px sans-serif'; c.textAlign = 'left'; c.fillStyle = '#fff';
+  c.fillText('Models: SibeYu (pagoda), Andriy Shekh (katana) - CC BY 4.0', 8, BM - 8);
+  c.textAlign = 'center';
   c.font = 'bold 22px Georgia, serif';
   c.lineWidth = 5; c.strokeStyle = '#000'; c.strokeText('N', BM - 24, 30);
   c.fillStyle = '#fff'; c.fillText('N', BM - 24, 30);
@@ -384,12 +434,12 @@ function tick(now) {
 
   if (moving) {
     const step = speed * dt;
-    const nx = player.x + vx * step;
-    const nz = player.z + vz * step;
-    const hn = groundAt(nx, nz);
-    const hc = groundAt(player.x, player.z);
-    // block deep water and very steep cliffs
-    if (hn > -1.0 && hn - Math.max(player.y, hc) < step * 1.5 + 0.3) { player.x = nx; player.z = nz; }
+    const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
+    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz);
+    // blocked by a cliff / mountain / temple: try to slide along it
+    if (free(ux, uz)) { player.x += vx * step; player.z += vz * step; }
+    else if (Math.abs(ux) > 0.2 && free(Math.sign(ux), 0)) player.x += vx * step;
+    else if (Math.abs(uz) > 0.2 && free(0, Math.sign(uz))) player.z += vz * step;
     player.face = angleLerp(player.face, Math.atan2(vx, vz), Math.min(1, dt * 12));
   }
   const lim = HALF - 8;
@@ -398,6 +448,8 @@ function tick(now) {
 
   const ground = Math.max(groundAt(player.x, player.z), -1.2);
   if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
+  // stay glued to the ground when walking downhill instead of floating off it
+  if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
   player.vy -= 25 * dt;
   player.y += player.vy * dt;
   if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
@@ -407,14 +459,23 @@ function tick(now) {
   fireCd -= dt;
   if (input.fire) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
-    if (fireCd <= 0) { shoot(aimX, aimZ); fireCd = 0.16; }
+    if (fireCd <= 0) {
+      const w = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
+      if (w.melee) { swingT = 0; mp.melee(aimX, aimZ, w.range, w.dmg); }
+      else shoot(aimX, aimZ, w);
+      fireCd = w.cd;
+    }
   }
+  if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
+  const got = temples.update(dt, player);
+  if (got) pickUp(got);
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.z += b.vz * dt;
     b.life -= dt;
-    if (mp.hitTest(b.mesh.position)) b.life = 0;
+    if (mp.hitTest(b.mesh.position, b.dmg)) b.life = 0;
+    if (SITES.some(s => Math.hypot(b.mesh.position.x - s.x, b.mesh.position.z - s.z) < TEMPLE_BLOCK_R - 1)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
@@ -422,8 +483,11 @@ function tick(now) {
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
+  const weaponId = owned[slot];
+  const melee = !!weaponId && !!WEAPONS[weaponId].melee;
+  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire && !melee, noGun: !!weaponId, swing: swingT, w: weaponId };
   if (rig) {
-    rig.update(dt, { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire });
+    rig.update(dt, anim);
   } else {
     const sw = moving && player.onGround ? Math.sin(walkT) * 0.8 : 0;
     legL.rotation.x = sw; legR.rotation.x = -sw;
@@ -431,15 +495,24 @@ function tick(now) {
     armR.rotation.x = input.fire ? -1.45 : sw;
   }
 
+  if (heldMesh) holdWeapon(heldMesh, hero, rig, weaponId, swingT);
+
   const ce = Math.cos(cam.elev), se = Math.sin(cam.elev);
   const cx = player.x + sin * cam.dist * ce;
   const cz = player.z + cos * cam.dist * ce;
   let cy = player.y + 1.6 + se * cam.dist;
   cy = Math.max(cy, groundAt(cx, cz) + 0.8, 0.5);
-  camera.position.set(cx, cy, cz);
+  // pull the camera in when a hill would hide the player
+  const hy = player.y + 1.5;
+  let k = 1;
+  for (let i = 3; i <= 10; i++) {
+    const f = i / 10;
+    if (groundAt(player.x + (cx - player.x) * f, player.z + (cz - player.z) * f) + 0.3 > hy + (cy - hy) * f) { k = Math.max(0.25, f - 0.1); break; }
+  }
+  camera.position.set(player.x + (cx - player.x) * k, hy + (cy - hy) * k, player.z + (cz - player.z) * k);
   camera.lookAt(player.x, player.y + 1.5, player.z);
 
-  mp.update(dt, { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire });
+  mp.update(dt, anim);
   renderer.render(scene, camera);
   drawMinimap();
   if (bigOpen) drawBigMap();

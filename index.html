@@ -36,6 +36,7 @@
     #mp-box input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid #567; background: #fff; color: #000; user-select: text; -webkit-user-select: text; }
     #mp-box button { padding: 8px 12px; border: 0; border-radius: 8px; background: #2878ff; color: #fff; font-weight: bold; }
     #mp-status { min-height: 18px; color: #ffe14a; user-select: text; -webkit-user-select: text; }
+    #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); color: #ffd84a; font: bold 12px sans-serif; }
   </style>
 </head>
 <body>
@@ -44,6 +45,7 @@
   <div id="hp"><div id="hp-fill"></div></div>
   <div id="hud">FPS: --</div>
   <div id="banner"></div>
+  <button id="btn-weapon" class="ui">PISTOL</button>
 
   <div id="joy-base"><div id="joy-knob"></div></div>
   <div class="btn" id="btn-jump">JUMP</div>
