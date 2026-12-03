@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
+import { initMultiplayer } from './multiplayer.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -167,6 +168,7 @@ function joyUpdate(t) {
 }
 
 addEventListener('touchstart', e => {
+  if (e.target.closest?.('#mp, #btn-mp')) return; // let the menu take taps and typing
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (onUI(t)) continue;
@@ -182,6 +184,7 @@ addEventListener('touchstart', e => {
 }, { passive: false });
 
 addEventListener('touchmove', e => {
+  if (e.target.closest?.('#mp')) return;
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
@@ -282,6 +285,14 @@ function drawMinimap() {
   const s = WORLD * k;
   mm.drawImage(mapImg, -(player.x + HALF) * k, -(player.z + HALF) * k, s, s);
   mm.restore();
+  // other players
+  mm.fillStyle = '#ff4040';
+  for (const p of mp.positions()) {
+    const dx = (p.x - player.x) * k, dz = (p.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 3) { mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 3.5, 0, 7); mm.fill(); }
+  }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
 }
 
@@ -344,6 +355,9 @@ function updateRegion(dt) {
   }
 }
 
+// ---------- Multiplayer ----------
+const mp = initMultiplayer({ scene, player, spawn: sp, groundAt });
+
 // ---------- Loop ----------
 const hud = document.getElementById('hud');
 let last = performance.now(), frames = 0, fpsT = 0, walkT = 0;
@@ -400,6 +414,7 @@ function tick(now) {
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.z += b.vz * dt;
     b.life -= dt;
+    if (mp.hitTest(b.mesh.position)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
@@ -424,6 +439,7 @@ function tick(now) {
   camera.position.set(cx, cy, cz);
   camera.lookAt(player.x, player.y + 1.5, player.z);
 
+  mp.update(dt, { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire });
   renderer.render(scene, camera);
   drawMinimap();
   if (bigOpen) drawBigMap();

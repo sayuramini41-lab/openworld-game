@@ -28,6 +28,14 @@
     #bigmap { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; flex-direction: column; }
     #bigmap canvas { border: 3px solid #e8d9a8; border-radius: 6px; box-shadow: 0 0 20px #000; }
     #bigmap-close { color: #fff; font: 12px sans-serif; margin-top: 6px; text-shadow: 0 0 4px #000; }
+
+    #btn-mp { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); color: #fff; font: bold 12px sans-serif; }
+    #mp { position: fixed; inset: 0; z-index: 10; display: none; background: rgba(0,0,0,.7); overflow-y: auto; touch-action: pan-y; }
+    #mp-box { width: min(420px, 92vw); margin: 10px auto; padding: 12px; border-radius: 12px; background: #1d2733; color: #fff; font: 13px sans-serif; }
+    #mp-box .row { display: flex; gap: 8px; margin: 8px 0; }
+    #mp-box input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid #567; background: #fff; color: #000; user-select: text; -webkit-user-select: text; }
+    #mp-box button { padding: 8px 12px; border: 0; border-radius: 8px; background: #2878ff; color: #fff; font-weight: bold; }
+    #mp-status { min-height: 18px; color: #ffe14a; user-select: text; -webkit-user-select: text; }
   </style>
 </head>
 <body>
@@ -45,6 +53,19 @@
   <div id="bigmap" class="ui">
     <canvas id="bigmap-canvas" width="640" height="640"></canvas>
     <div id="bigmap-close">tap to close</div>
+  </div>
+
+  <button id="btn-mp" class="ui">MULTIPLAYER</button>
+  <div id="mp" class="ui">
+    <div id="mp-box">
+      <div class="row"><input id="mp-name" maxlength="12" placeholder="Oyage nama" /><button id="mp-close">X</button></div>
+      <div><b>WiFi / Hotspot</b> (internet one na)</div>
+      <div class="row"><button id="lan-host">HOST</button><input id="lan-ip" inputmode="decimal" placeholder="Host IP, eg 192.168.43.1" /><button id="lan-join">JOIN</button></div>
+      <div><b>Online</b> (internet one)</div>
+      <div class="row"><button id="net-host">HOST</button><input id="net-code" maxlength="6" autocapitalize="characters" placeholder="Room code" /><button id="net-join">JOIN</button></div>
+      <div id="mp-status">Offline (single player)</div>
+      <div class="row"><button id="mp-leave">LEAVE</button></div>
+    </div>
   </div>
 
   <script type="module" src="/src/main.js"></script>

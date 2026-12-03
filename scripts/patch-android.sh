@@ -22,6 +22,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
   @Override
   public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(LanServerPlugin.class);
     super.onCreate(savedInstanceState);
     if (Build.VERSION.SDK_INT >= 28) {
       getWindow().getAttributes().layoutInDisplayCutoutMode =
@@ -46,4 +47,12 @@ public class MainActivity extends BridgeActivity {
   }
 }
 JAVA
-echo "Patched: landscape + fullscreen"
+# LAN multiplayer: native WebSocket server plugin
+DIR=$(dirname "$JAVA_FILE")
+for f in native/*.java; do
+  sed "s/PKG_NAME/$PKG/" "$f" > "$DIR/$(basename "$f")"
+done
+if ! grep -q Java-WebSocket android/app/build.gradle; then
+  printf '\ndependencies {\n    implementation "org.java-websocket:Java-WebSocket:1.5.7"\n}\n' >> android/app/build.gradle
+fi
+echo "Patched: landscape + fullscreen + LAN server"
