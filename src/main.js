@@ -6,6 +6,7 @@ import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.
 import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
+import { addRabbits } from './rabbits.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -155,6 +156,10 @@ scene.add(hero);
 let rig = null;
 loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEach(m => (m.visible = false)); })
   .catch(e => console.warn('hero model failed', e));
+
+// ---------- Wildlife: rabbits ----------
+let rabbits = null;
+addRabbits(scene, { groundAt, sites: SITES }).then(r => { rabbits = r; }).catch(e => console.warn('rabbit model failed', e));
 
 // ---------- Player ----------
 const sp = findSpawn();
@@ -522,6 +527,7 @@ function tick(now) {
 
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   updateLogs(dt);
+  if (rabbits) rabbits.update(dt, player, input.sprint);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
