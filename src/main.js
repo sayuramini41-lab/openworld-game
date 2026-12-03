@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
+import { useRealPalms, addPineClumps } from './models.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -69,16 +70,20 @@ function inst(list, parts, opts = {}) {
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     scene.add(m);
   });
+  return meshes;
 }
 
 inst(T.pine, [
   { geo: new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), color: 0x6b4423 },
   { geo: new THREE.ConeGeometry(1.6, 4, 6).translate(0, 4, 0), perInstance: true }
 ]);
-inst(T.palm, [
+const palmMeshes = inst(T.palm, [
   { geo: new THREE.CylinderGeometry(0.16, 0.26, 5, 5).translate(0, 2.5, 0), color: 0x8a6a3c },
   { geo: new THREE.SphereGeometry(1, 6, 4).scale(2.6, 0.7, 2.6).translate(0, 5.3, 0), perInstance: true }
 ], { lean: 0.5 });
+// real 3D models (optimized GLB); if loading fails the low-poly shapes stay
+useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model failed', e));
+addPineClumps(scene, 10).catch(e => console.warn('pine model failed', e));
 inst(T.cactus, [
   { geo: new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6).translate(0, 1.6, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.18, 0.2, 1.4, 5).translate(0.65, 2.0, 0), perInstance: true },

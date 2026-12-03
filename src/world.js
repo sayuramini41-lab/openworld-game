@@ -199,7 +199,7 @@ export function findSpawn() {
 // ---------- vegetation / rocks ----------
 export function scatter() {
   const out = { pine: [], palm: [], cactus: [], dead: [], rock: [] };
-  const cap = { pine: 2600, palm: 900, cactus: 200, dead: 350, rock: 400 };
+  const cap = { pine: 2600, palm: 500, cactus: 200, dead: 350, rock: 400 };
   let seed = 1337;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const o = { h: 0, biome: 0 };
