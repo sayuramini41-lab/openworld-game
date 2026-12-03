@@ -79,3 +79,75 @@ export async function addPineClumps(scene, count = 10) {
     scene.add(g);
   });
 }
+
+// ---------- Real tree (mango/jasmine, ~1k tris) replacing the cone "pine" trees ----------
+// LOD: trees near the player use the real model, far ones keep the cheap cone shape.
+// This keeps the triangle count low enough for phones.
+const treeMat = m => new THREE.MeshLambertMaterial({
+  map: m.map || null,
+  color: m.map ? 0xffffff : m.color,
+  alphaTest: m.map && (m.transparent || m.alphaTest) ? 0.45 : 0,
+  side: THREE.DoubleSide,
+  emissive: 0x1d2b1d // lifts the shaded undersides of the leaves
+});
+
+export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
+  const NEAR = opts.near ?? 95, HEIGHT = opts.height ?? 4.2, MAXN = opts.max ?? 260;
+  const root = await load('mango_tree.glb');
+  root.updateMatrixWorld(true);
+  const ps = [];
+  root.traverse(o => { if (o.isMesh) ps.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), mat: treeMat(o.material) }); });
+  const real = ps.map(p => {
+    const im = new THREE.InstancedMesh(p.geo, p.mat, MAXN);
+    im.count = 0; im.frustumCulled = false;
+    scene.add(im);
+    return im;
+  });
+  const tint = new THREE.Color(), tgt = new THREE.Color(), white = new THREE.Color(0xffffff);
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  const cm = new THREE.Matrix4(), rq = new THREE.Quaternion(), re = new THREE.Euler(), rp = new THREE.Vector3(), rs = new THREE.Vector3();
+  let lx = 1e9, lz = 1e9;
+
+  return function update(px, pz, force = false) {
+    if (!force && Math.hypot(px - lx, pz - lz) < 6) return;
+    lx = px; lz = pz;
+    // pick the nearest trees (up to MAXN)
+    const near = [];
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i], d = Math.hypot(t.x - px, t.z - pz);
+      if (d < NEAR) near.push([d, i]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    if (near.length > MAXN) near.length = MAXN;
+    const isNear = new Uint8Array(list.length);
+    near.forEach(([, i], k) => {
+      isNear[i] = 1;
+      const t = list[i];
+      re.set(0, t.rot, 0); rq.setFromEuler(re);
+      rp.set(t.x, t.y - 0.15 * t.s, t.z);
+      rs.setScalar(HEIGHT * t.s);
+      cm.compose(rp, rq, rs);
+      tint.copy(white).lerp(tgt.setHex(t.col), 0.3);
+      real.forEach(im => { im.setMatrixAt(k, cm); im.setColorAt(k, tint); });
+    });
+    real.forEach(im => {
+      im.count = near.length;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    });
+    // hide cones that are replaced by a real tree, restore the rest
+    const T0 = new THREE.Matrix4();
+    for (let i = 0; i < list.length; i++) {
+      if (isNear[i]) {
+        coneMeshes.forEach(m => m.setMatrixAt(i, ZERO));
+      } else {
+        const t = list[i];
+        re.set(0, t.rot, 0); rq.setFromEuler(re);
+        rp.set(t.x, t.y, t.z); rs.setScalar(t.s);
+        T0.compose(rp, rq, rs);
+        coneMeshes.forEach(m => m.setMatrixAt(i, T0));
+      }
+    }
+    coneMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
+  };
+}

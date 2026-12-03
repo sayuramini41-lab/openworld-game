@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
-import { useRealPalms, addPineClumps } from './models.js';
+import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -73,7 +73,7 @@ function inst(list, parts, opts = {}) {
   return meshes;
 }
 
-inst(T.pine, [
+const pineMeshes = inst(T.pine, [
   { geo: new THREE.CylinderGeometry(0.25, 0.35, 2, 5).translate(0, 1, 0), color: 0x6b4423 },
   { geo: new THREE.ConeGeometry(1.6, 4, 6).translate(0, 4, 0), perInstance: true }
 ]);
@@ -84,6 +84,9 @@ const palmMeshes = inst(T.palm, [
 // real 3D models (optimized GLB); if loading fails the low-poly shapes stay
 useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model failed', e));
 addPineClumps(scene, 10).catch(e => console.warn('pine model failed', e));
+// real mango/jasmine tree replaces the cone trees near the player (LOD)
+let treeLOD = null;
+useRealTrees(scene, T.pine, pineMeshes).then(fn => { treeLOD = fn; treeLOD(player.x, player.z, true); }).catch(e => console.warn('tree model failed', e));
 inst(T.cactus, [
   { geo: new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6).translate(0, 1.6, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.18, 0.2, 1.4, 5).translate(0.65, 2.0, 0), perInstance: true },
@@ -382,6 +385,7 @@ function tick(now) {
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
+  if (treeLOD) treeLOD(player.x, player.z);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
