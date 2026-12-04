@@ -10,7 +10,7 @@ import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
 import { addElephants } from './elephants.js';
-import { addWaterfall } from './waterfall.js';
+import { addWaterfall, planWaterfall, carvePool } from './waterfall.js';
 import { addClouds } from './clouds.js';
 
 // ---------- Renderer / Scene ----------
@@ -35,6 +35,7 @@ scene.add(sun);
 // ---------- Terrain ----------
 const SEG = 200;
 const SITES = templeSites();
+const WF_PLAN = planWaterfall(heightAt);   // stream + pool, planned before the terrain so the pool basin can be carved
 const terrainGeo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
 terrainGeo.rotateX(-Math.PI / 2);
 {
@@ -43,7 +44,7 @@ terrainGeo.rotateX(-Math.PI / 2);
   const o = { h: 0, biome: 0, r: 0, g: 0, b: 0 };
   for (let i = 0; i < pos.count; i++) {
     sample(pos.getX(i), pos.getZ(i), o, true);
-    const y = flatten(SITES, pos.getX(i), pos.getZ(i), o.h);
+    const y = carvePool(WF_PLAN, pos.getX(i), pos.getZ(i), flatten(SITES, pos.getX(i), pos.getZ(i), o.h));
     pos.setY(i, y);
     const sand = o.h < 0.4 && y > 0.4; // sandbar raised out of the sea
     colors[i * 3] = sand ? 0.9 : o.r; colors[i * 3 + 1] = sand ? 0.82 : o.g; colors[i * 3 + 2] = sand ? 0.56 : o.b;
@@ -78,7 +79,7 @@ water.position.y = 0;
 scene.add(water);
 
 // ---------- Vegetation / rocks (instanced) ----------
-const wf = addWaterfall(scene, groundAt);   // the waterfall (Heartland hill)
+const wf = addWaterfall(scene, groundAt, WF_PLAN);   // the waterfall (Heartland hill)
 const T = scatter();
 // sit every tree / rock exactly on the rendered ground
 // no trees or rocks growing through a temple
