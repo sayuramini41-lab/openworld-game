@@ -21,7 +21,7 @@ import { addZombies } from './zombies.js';
 import { addDarkIsland } from './darkIsland.js';
 import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
-import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
+import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
 // ---------- Renderer / Scene ----------
@@ -294,7 +294,8 @@ const hpEl = document.getElementById('hp'), hpFill = document.getElementById('hp
 const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill');
 const MAX_HP = 100;
 let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
-const striker = new Striker(), combo = new Combo();
+const striker = new Striker(), combo = new Combo(), kickSequence = new KickSequence();
+let lastPunchAt = -Infinity;
 let guard = null;
 addGuard(scene, { surfaceAt: (x, z) => templeSurface(SITES, x, z), floorAt: (x, z, y) => floorAt(x, z, y) })
   .then(g => { guard = g; sanctum.setSealed(true); })
@@ -384,13 +385,20 @@ function resolveStrike(move) {
 }
 function tryStrike(kind) {
   if (fading || inSanctum || eagleForm || !player.onGround) return;
-  if (!striker.start(pickMove(kind, stickDir(input.mx, input.mz)), true)) return;   // true: may cancel into the next move after a hit (combos)
+  const dir = stickDir(input.mx, input.mz);
+  const grabKick = kind === 'kick' && dir === 'fwd' && performance.now() - lastPunchAt < 500;
+  const move = grabKick ? GRAB_AND_KICK : (kind === 'kick' ? kickSequence.peek(dir) : pickMove(kind, dir));
+  if (!striker.start(move, true)) return;   // true: may cancel into the next move after a hit (combos)
+  if (kind === 'kick') {
+    if (grabKick) lastPunchAt = -Infinity;
+    else kickSequence.commit(dir);
+  } else lastPunchAt = performance.now();
   swingT = -1;
-  if (guard && guard.ready && guard.alive) {               // turn to the guardian when he is close
+  if (guard && guard.ready && guard.alive) {
     const dx = guard.x - player.x, dz = guard.z - player.z;
     if (Math.hypot(dx, dz) < 7) { player.face = Math.atan2(dx, dz); return; }
   }
-  if (Math.hypot(input.mx, input.mz) > STICK_DEAD) {       // otherwise strike the way the stick points
+  if (Math.hypot(input.mx, input.mz) > STICK_DEAD) {
     const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
     player.face = Math.atan2(input.mx * c + input.mz * s, -input.mx * s + input.mz * c);
   }
@@ -1111,7 +1119,7 @@ function tick(now) {
   }
   if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
   if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
-  combo.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
+  combo.update(dt); kickSequence.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
   { const sr = striker.update(dt); if (sr.hit) resolveStrike(sr.hit); }
   if (!inSanctum && !eagleForm && !fading && !onSkyIsland()) unstickPlayer();
   if (guard) {

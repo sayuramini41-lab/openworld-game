@@ -50,6 +50,63 @@ export const KICKS = {
 };
 KICKS.downback = KICKS.down;       // not in the guide either
 
+
+
+// Expanded mobile kick catalogue. Direction is read from the circular joystick;
+// repeated taps in the same direction unlock the multi-hit techniques.
+const TK = (id, name, dmg, range, windup, dur, thigh, shin, extra = {}) =>
+  ({ id, name, kind: 'kick', dmg, range, windup, dur, cd: 0.1, thigh, shin, ...extra });
+
+export const KICK_TECHNIQUES = {
+  neutral: TK('high-kick', 'HIGH KICK', 18, 2.6, 0.2, 0.46, [0, 0.95, 0.45], [0, 0.85, 0.6], { style: 'high' }),
+  fwd: TK('front-kick', 'FRONT KICK', 18, 2.9, 0.18, 0.44, [0, 0.48, 1], [0, 0.25, 1], { style: 'front' }),
+  back: TK('back-kick', 'BACK KICK', 20, 2.8, 0.25, 0.54, [0, 0.35, 1], [0, 0.2, 1], { spin: true, style: 'back' }),
+  up: TK('spinning-jump-kick', 'SPINNING JUMP KICK', 23, 3.0, 0.28, 0.64, [0, 0.85, 0.75], [0, 0.7, 0.8], { spin: true, launch: true, style: 'jump' }),
+  down: TK('sweep-kick', 'SWEEP KICK', 17, 2.7, 0.2, 0.48, [0, -0.45, 0.9], [0, -0.8, 0.9], { style: 'sweep' }),
+  upfwd: TK('front-jump-kick', 'FRONT JUMP KICK', 22, 3.1, 0.24, 0.58, [0, 0.65, 1], [0, 0.35, 1], { launch: true, style: 'jump' }),
+  downfwd: TK('low-kick', 'LOW KICK', 15, 2.8, 0.18, 0.42, [0, -0.15, 1], [0, -0.55, 1], { style: 'low' }),
+  upback: TK('axe-kick', 'AXE KICK', 24, 2.7, 0.28, 0.62, [0, 1, 0.1], [0, -0.95, 0.15], { style: 'axe' }),
+  downback: TK('horse-kick', 'HORSE KICK', 23, 2.8, 0.28, 0.6, [0, 0.3, -0.9], [0, 0.15, -1], { spin: true, style: 'horse' })
+};
+
+export const GRAB_AND_KICK = TK('grab-and-kick', 'GRAB AND KICK', 26, 2.4, 0.28, 0.62,
+  [0, 0.55, 0.85], [0, 0.25, 1], { style: 'front', launch: true });
+
+const KICK_CHAINS = {
+  neutral: { 2: ['high-knee-kick', 'HIGH KNEE KICK', 21, 'knee'] },
+  down: { 2: ['double-sweep-kick', 'DOUBLE SWEEP KICK', 25, 'sweep'], 3: ['sweep-kick-head', 'SWEEP KICK TO THE HEAD', 28, 'sweep'] },
+  up: { 2: ['jumping-double-spin-kick', 'JUMPING DOUBLE SPIN KICK', 28, 'jump'],  },
+  upback: { 2: ['kick-flip', 'KICK FLIP', 27, 'flip'] },
+  upfwd: { 2: ['short-jump-kick', 'SHORT JUMP KICK', 23, 'jump'] },
+  downfwd: { 2: ['knee-kick', 'KNEE KICK', 20, 'knee'] },
+  back: { 2: ['two-leg-jump-kick', 'TWO LEG JUMP KICK', 29, 'jump'] },
+  fwd: { 2: ['double-kick', 'DOUBLE KICK', 25, 'double'], 3: ['swoop-triple-kick', 'SWOOP TRIPLE KICK', 32, 'triple'] }
+};
+
+export function pickKickTechnique(dir, tapCount = 1) {
+  const chain = KICK_CHAINS[dir] && KICK_CHAINS[dir][tapCount];
+  if (chain) {
+    const [id, name, dmg, style] = chain;
+    const base = KICK_TECHNIQUES[dir] || KICK_TECHNIQUES.neutral;
+    return { ...base, id, name, dmg, dur: style === 'triple' ? 0.82 : 0.68,
+      windup: style === 'triple' ? 0.3 : 0.24, style, spin: true, launch: style === 'jump' || style === 'flip',
+      ...(style === 'knee' ? { thigh: [0, 1, 0.2], shin: [0, 0.25, 0.9] } : {}) };
+  }
+  return KICK_TECHNIQUES[dir] || KICK_TECHNIQUES.neutral;
+}
+
+export class KickSequence {
+  constructor(window = 0.85) { this.window = window; this.dir = null; this.count = 0; this.t = 0; }
+  peek(dir) { const n = this.dir === dir && this.t > 0 ? Math.min(3, this.count + 1) : 1; return pickKickTechnique(dir, n); }
+  commit(dir) {
+    if (this.dir === dir && this.t > 0) this.count = Math.min(3, this.count + 1);
+    else { this.dir = dir; this.count = 1; }
+    this.t = this.window;
+  }
+  next(dir) { const move = this.peek(dir); this.commit(dir); return move; }
+  update(dt) { this.t = Math.max(0, this.t - dt); if (!this.t) { this.dir = null; this.count = 0; } }
+}
+
 export function pickMove(kind, dir) {
   return (kind === 'kick' ? KICKS : PUNCHES)[dir] || (kind === 'kick' ? KICKS.neutral : PUNCHES.neutral);
 }
