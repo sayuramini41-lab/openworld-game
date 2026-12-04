@@ -171,8 +171,17 @@ hero.add(legL, legR, armL, armR);
 scene.add(hero);
 // animated 3D character (falls back to the box hero if the model can't load)
 let rig = null;
-loadHero(hero).then(r => { rig = r; [torso, head, legL, legR, armL, armR].forEach(m => (m.visible = false)); })
-  .catch(e => console.warn('hero model failed', e));
+// The box hero is hidden until we know the real model failed, so the player never sees a blocky stand-in swap to the
+// real character a few seconds later. PLAY waits ("LOADING...") until the model is ready (or has failed).
+const boxParts = [torso, head, legL, legR, armL, armR];
+boxParts.forEach(m => (m.visible = false));
+let heroReady = false;
+const playBtn = document.getElementById('home-play');
+if (playBtn) playBtn.textContent = 'LOADING...';
+const heroDone = () => { heroReady = true; if (playBtn) playBtn.textContent = 'PLAY'; };
+loadHero(hero).then(r => { rig = r; renderer.compile(scene, camera); requestAnimationFrame(() => requestAnimationFrame(heroDone)); })
+  .catch(e => { console.warn('hero model failed', e); boxParts.forEach(m => (m.visible = true)); heroDone(); });
+setTimeout(() => { if (!heroReady) heroDone(); }, 20000);   // never block the game forever on a slow connection
 
 // ---------- Wildlife: rabbits ----------
 let rabbits = null;
@@ -840,7 +849,7 @@ let started = false;
   const home = document.getElementById('home'), help = document.getElementById('home-help');
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
   tap(document.getElementById('home-play'), () => {
-    if (started) return;
+    if (started || !heroReady) return;
     started = true; home.classList.add('gone'); document.body.classList.remove('home');
     cam.elev = 0.35; cam.yaw = player.face + Math.PI;
     setTimeout(() => { home.style.display = 'none'; }, 700);
