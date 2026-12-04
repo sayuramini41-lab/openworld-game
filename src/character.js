@@ -134,63 +134,79 @@ export async function loadHero(parent) {
       aimBone(rArm, rFore, aimDir, fireW);
       aimBone(rFore, rHand, aimDir, fireW);
     }
-    // melee swing: raise the arm, then chop down in front
+    // Full-body weapon swing: the torso, hips, legs and free arm follow through with the weapon arm.
     if (s.swing >= 0 && rArm && rFore && rHand) {
       parent.updateWorldMatrix(true, false);
-      const a = -0.9 + s.swing * 1.9; // elevation: up -> down
-      aimDir.set(0, -Math.sin(a), Math.cos(a)).transformDirection(parent.matrixWorld);
-      aimBone(rArm, rFore, aimDir, 0.9);
-      aimBone(rFore, rHand, aimDir, 0.9);
+      const p = Math.max(0, Math.min(1, s.swing));
+      const drive = Math.sin(Math.PI * p);
+      const twist = -0.52 + p * 1.04;
+      const lean = 0.12 + drive * 0.20;
+      const swordDir = hd(Math.sin(twist) * 0.45, -Math.sin(-0.95 + p * 1.9), Math.cos(-0.95 + p * 1.9));
+      aimBone(B.Hips, B.Spine, hd(Math.sin(twist) * 0.22, Math.cos(lean), Math.sin(lean)), 0.42 * drive);
+      aimBone(B.Spine, B.Spine1, hd(Math.sin(twist), Math.cos(lean), Math.sin(lean)), 0.78 * drive);
+      aimBone(B.Spine1, B.Spine2, hd(Math.sin(twist) * 0.8, 1, 0.08), 0.68 * drive);
+      if (B.Neck && B.Head) aimBone(B.Neck, B.Head, hd(-Math.sin(twist) * 0.25, 1, 0.12), 0.3 * drive);
+      aimBone(rArm, rFore, swordDir, 0.98);
+      aimBone(rFore, rHand, swordDir, 0.98);
+      if (B.LeftArm && B.LeftForeArm && B.LeftHand) {
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.45, 0.42, 0.78), 0.72 * drive);
+        aimBone(B.LeftForeArm, B.LeftHand, hd(0.35, 0.2, 0.92), 0.7 * drive);
+      }
+      // A staggered stance and bent knees make the slash read as a whole-body action.
+      if (B.RightUpLeg && B.RightLeg && B.RightFoot) {
+        aimBone(B.RightUpLeg, B.RightLeg, hd(0, -0.92, 0.38), 0.34 * drive);
+        aimBone(B.RightLeg, B.RightFoot, hd(0, -0.98, 0.18), 0.22 * drive);
+      }
+      if (B.LeftUpLeg && B.LeftLeg && B.LeftFoot) {
+        aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.88, -0.48), 0.28 * drive);
+        aimBone(B.LeftLeg, B.LeftFoot, hd(0, -1, 0.08), 0.18 * drive);
+      }
     }
-    // Distinct procedural kick poses for the Mixamo rig. Each move aims the hip and knee
-    // in a different direction instead of reusing one generic leg extension.
-    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = impact point.
+
+    // Full-body hand-to-hand strike. The attack drives from the feet through hips and spine,
+    // with the non-attacking limbs balancing or guarding instead of leaving the body static.
+    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = impact timing.
     if (s.strike && runReady) {
       const { move, p, hitP } = s.strike;
       const e = p < hitP ? p / hitP : 1 - (p - hitP) / (1 - hitP);
-      const w = e * e * (3 - 2 * e);
+      const w = Math.pow(Math.max(0, e), 2) * (3 - 2 * Math.max(0, e));
+      const phase = Math.max(0, Math.min(1, p));
+      const follow = Math.sin(Math.PI * phase);
+      const spin = move.spin ? 0.72 : 0.22;
+      const twist = (phase - 0.5) * spin * 2;
       parent.updateWorldMatrix(true, false);
-      if (move.kind === 'kick') {
-        const poses = {
-          'kick-front':    { leg: 'Right', thigh: [0, 0.18, 1],   shin: [0, -0.12, 1], lean: -0.10, arm: [0.55, -0.15, 0.82] },
-          'kick-back':     { leg: 'Left',  thigh: [0, 0.05, -1],  shin: [0, 0.05, -1], lean: 0.12, arm: [0.75, 0.05, 0.65] },
-          'kick-up':       { leg: 'Right', thigh: [0, 1, 0.12],   shin: [0, 0.92, 0.30], lean: -0.34, arm: [0.62, 0.1, 0.65] },
-          'kick-down':     { leg: 'Right', thigh: [0, -0.18, 1],  shin: [0, -0.72, 0.68], lean: 0.18, arm: [0.72, -0.12, 0.62] },
-          'kick-neutral':  { leg: 'Right', thigh: [0, 0.42, 0.90],shin: [0, 0.18, 1], lean: -0.16, arm: [0.55, -0.18, 0.82] },
-          'kick-upfwd':    { leg: 'Right', thigh: [0, 0.92, 0.42],shin: [0, 0.98, 0.20], lean: -0.40, arm: [0.68, 0.18, 0.62] },
-          'kick-upback':   { leg: 'Left',  thigh: [-0.72, 0.62, 0.48],shin: [-0.90, 0.30, 0.35], lean: -0.24, arm: [0.8, 0.18, 0.45] },
-          'kick-downfwd':  { leg: 'Left',  thigh: [-0.90, -0.12, 0.42],shin: [-1, -0.20, 0.08], lean: 0.10, arm: [0.82, -0.12, 0.52] }
-        };
-        const pose = poses[move.id] || { leg: 'Right', thigh: move.thigh || [0, 0.4, 1], shin: move.shin || [0, 0.2, 1], lean: -0.2, arm: [0.6, 0, 0.7] };
-        const upper = B[pose.leg + 'UpLeg'], lower = B[pose.leg + 'Leg'], foot = B[pose.leg + 'Foot'];
-        const supportSide = pose.leg === 'Right' ? 'Left' : 'Right';
-        const supportArm = B[supportSide + 'Arm'], supportFore = B[supportSide + 'ForeArm'], supportHand = B[supportSide + 'Hand'];
-        const lean = pose.lean * w;
-        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.72 * w);
-        if (upper && lower && foot) {
-          aimBone(upper, lower, hd(...pose.thigh), 0.98 * w);
-          aimBone(lower, foot, hd(...pose.shin), 0.98 * w);
-        }
-        // The opposite leg stays planted; the arms counterbalance the kicking motion.
-        if (supportArm && supportFore && supportHand) {
-          aimBone(supportArm, supportFore, hd(...pose.arm), 0.68 * w);
-          aimBone(supportFore, supportHand, hd(0.55, 0.12, 0.72), 0.58 * w);
-        }
-        // Jump kicks lift the whole rig slightly during the attack arc.
-        const jump = (move.id === 'kick-upback' || move.id === 'kick-upfwd') ? Math.sin(Math.PI * p) * 0.16 : 0;
-        model.position.y = bob + jump;
-      } else {
-        const lean = 0.25 * w;
-        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.7);
-        aimBone(rArm, rFore, hd(...move.aim), 0.95 * w);
-        aimBone(rFore, rHand, hd(...move.aim), 0.95 * w);
-        aimBone(B.LeftArm, B.LeftForeArm, hd(0.35, 0.15, 0.7), 0.7 * w);
-        aimBone(B.LeftForeArm, B.LeftHand, hd(0.3, 0.7, 0.6), 0.7 * w);
-      }
-    } else {
-      model.position.y = bob;
-    }
 
+      // Shift the centre of mass and rotate the waist/chest into the strike.
+      const bodyLean = move.kind === 'kick' ? -0.22 : 0.24;
+      if (B.Hips && B.Spine) aimBone(B.Hips, B.Spine, hd(Math.sin(twist) * 0.45, 1, bodyLean), 0.58 * w);
+      aimBone(B.Spine, B.Spine1, hd(Math.sin(twist), 1, bodyLean), 0.82 * w);
+      aimBone(B.Spine1, B.Spine2, hd(Math.sin(twist) * 0.8, 1, bodyLean * 0.55), 0.72 * w);
+      if (B.Spine2 && B.Neck) aimBone(B.Spine2, B.Neck, hd(-Math.sin(twist) * 0.28, 1, -bodyLean * 0.25), 0.34 * w);
+      if (B.Neck && B.Head) aimBone(B.Neck, B.Head, hd(-Math.sin(twist) * 0.38, 1, 0.12), 0.34 * w);
+
+      if (move.kind === 'kick') {
+        // Right leg strikes; left leg bends and supports the body. Arms counterbalance the kick.
+        aimBone(B.RightUpLeg, B.RightLeg, hd(...move.thigh), 0.98 * w);
+        aimBone(B.RightLeg, B.RightFoot, hd(...move.shin), 0.98 * w);
+        aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.78, 0.62), 0.62 * w);
+        aimBone(B.LeftLeg, B.LeftFoot, hd(0, -0.98, 0.12), 0.44 * w);
+        aimBone(B.RightArm, B.RightForeArm, hd(-0.48, 0.45, 0.74), 0.76 * w);
+        aimBone(B.RightForeArm, B.RightHand, hd(-0.2, 0.62, 0.74), 0.72 * w);
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.55, 0.18, 0.82), 0.82 * w);
+        aimBone(B.LeftForeArm, B.LeftHand, hd(0.45, 0.28, 0.84), 0.72 * w);
+      } else {
+        // Punch: drive the right shoulder forward, keep the left fist guarding the head.
+        const aim = move.aim || [0, 0.05, 1];
+        aimBone(B.RightUpLeg, B.RightLeg, hd(0, -0.88, -0.46), 0.34 * w);
+        aimBone(B.RightLeg, B.RightFoot, hd(0, -1, 0.12), 0.22 * w);
+        aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.90, 0.32), 0.28 * w);
+        aimBone(B.LeftLeg, B.LeftFoot, hd(0, -1, 0.08), 0.18 * w);
+        aimBone(rArm, rFore, hd(...aim), 0.98 * w);
+        aimBone(rFore, rHand, hd(...aim), 0.98 * w);
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.28, 0.72, 0.62), 0.82 * w);
+        aimBone(B.LeftForeArm, B.LeftHand, hd(0.18, 0.78, 0.58), 0.76 * w);
+      }
+    }
     if (rHand) {
       gun.visible = fireW > 0.3 && !s.noGun && !s.strike;
       if (gun.visible) {
