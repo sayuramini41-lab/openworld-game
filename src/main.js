@@ -11,6 +11,7 @@ import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
 import { addElephants } from './elephants.js';
 import { addWaterfall } from './waterfall.js';
+import { addClouds } from './clouds.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -25,6 +26,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
+const clouds = addClouds(scene);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(60, 100, 30);
@@ -734,6 +736,7 @@ function tick(now) {
   if (deer) deer.update(dt, player, input.sprint);
   if (elephants) elephants.update(dt, player);
   wf.update(dt, player);
+  clouds.update(dt, player.x, player.z);
   updateMeat(dt);
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
