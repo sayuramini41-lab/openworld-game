@@ -10,7 +10,7 @@ import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
 import { addElephants } from './elephants.js';
-import { addWaterfall, planWaterfall, carvePool } from './waterfall.js';
+import { addWaterfall, planWaterfall, carvePool, fallTint } from './waterfall.js';
 import { addClouds } from './clouds.js';
 
 // ---------- Renderer / Scene ----------
@@ -48,6 +48,8 @@ terrainGeo.rotateX(-Math.PI / 2);
     pos.setY(i, y);
     const sand = o.h < 0.4 && y > 0.4; // sandbar raised out of the sea
     colors[i * 3] = sand ? 0.9 : o.r; colors[i * 3 + 1] = sand ? 0.82 : o.g; colors[i * 3 + 2] = sand ? 0.56 : o.b;
+    const tint = fallTint(WF_PLAN, pos.getX(i), pos.getZ(i), y);   // dark gravel / mossy cliff round the waterfall
+    if (tint) for (let c = 0; c < 3; c++) colors[i * 3 + c] += (tint[c] - colors[i * 3 + c]) * tint[3];
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
