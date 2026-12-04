@@ -1,7 +1,8 @@
-// Zombies: big, slow-looking but dangerous undead that roam the land in packs. They notice the player from far away,
+// Zombies: big, slow-looking but dangerous undead that roam Dark Island in packs. They notice the player from far away,
 // chase him almost as fast as he walks, and hit hard (the health bar goes down). They can be fought with everything
 // the player has (punch / kick, katana, hammer, any gun). Each dead zombie drops a coin.
 // Model: "Zombie" by David Glynch (Sketchfab, Standard licence). The GLB was shrunk from 13 MB to 1.3 MB (scripts/zombie/optimize.mjs); same mesh, rig, animation and size.
+// The game loads zombie_low.glb (about 14k triangles instead of 108k, scripts/zombie/lod.mjs) so a horde runs on a phone.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -13,7 +14,8 @@ export const ZOMBIE = {
   reach: 3.4, windup: 0.55, atkCd: 1.25,
   sight: 42, lose: 80, wander: 1.3, chase: 7.2,   // metres / metres per second (the hero walks 8, sprints 14)
   radius: 1.1, bodyH: 3.4, headY: 2.7,
-  packs: 3, packMin: 2, packMax: 3, packSep: 28,   // 6-9 zombies, all on the zombie island
+  packs: 8, packMin: 4, packMax: 5, packSep: 20,   // 32-40 zombies, all on Dark Island
+  maxShown: 18,             // only the nearest ones are drawn (phone frame rate)
   respawn: 100, respawnFar: 45,
   showR: 120, aiR: 150, animR: 70
 };
@@ -52,7 +54,7 @@ export function findIsland(heightAt, sx, sz) {
 }
 
 export async function loadZombieTemplate() {
-  const gltf = await new Promise((res, rej) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./models/zombie.glb', res, undefined, rej));
+  const gltf = await new Promise((res, rej) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./models/zombie_low.glb', res, undefined, rej));
   const tpl = gltf.scene;
   tpl.traverse(o => {
     if (!o.isMesh && !o.isSkinnedMesh) return;
@@ -278,6 +280,12 @@ export function createZombies(scene, template, env, onKill = () => {}) {
           if (reachable(a, ax, az)) { a.x = ax; a.z = az; a.y = env.groundAt(ax, az); }
           if (reachable(b, bx, bz)) { b.x = bx; b.z = bz; b.y = env.groundAt(bx, bz); } }
       }
+    }
+    // draw only the nearest maxShown of them
+    const shown = zombies.filter(z => z.group.visible);
+    if (shown.length > Z.maxShown) {
+      shown.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
+      for (let i = Z.maxShown; i < shown.length; i++) shown[i].group.visible = false;
     }
     // pose + animation
     for (const zb of zombies) {

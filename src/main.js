@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter } from './world.js';
+import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter, DARK, isDark } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
 import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
@@ -17,7 +17,8 @@ import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
 import { addCave, CAVE, CAVE_IN } from './cave.js';
 import { addCrocs, findCrocLakes } from './crocs.js';
-import { addZombies, findIsland } from './zombies.js';
+import { addZombies } from './zombies.js';
+import { addDarkIsland } from './darkIsland.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -148,6 +149,8 @@ inst(T.dead, [
 const rockMesh = inst(T.rock, [
   { geo: new THREE.IcosahedronGeometry(1, 0).scale(1, 0.7, 1), perInstance: true }
 ], { yoff: 0.2 })[0];
+
+const darkIsland = addDarkIsland(scene, groundAt, { hemi, sun, water, sky: SKY });
 
 // ---------- Character (low-poly, faces +Z) ----------
 function box(w, h, d, color) {
@@ -651,11 +654,10 @@ function updateCoins(dt) {
     }
   }
 }
-// the zombies live on Palm Isle only (the small island in the south-east); the mainland has none
-const isleReg = REGIONS.find(r => r.id === 'isle');
-const zombieIsle = findIsland(heightAt, isleReg.cx, isleReg.cz);
+// the zombies live on Dark Island only; the mainland and Palm Isle have none
+const onDarkIsland = (x, z) => Math.hypot(x - DARK.cx, z - DARK.cz) < DARK.R - 2;
 const zombieEnv = {
-  groundAt, half: HALF, sites: SITES, inside: zombieIsle.inside, cx: zombieIsle.cx, cz: zombieIsle.cz, radius: isleReg.R + 15,
+  groundAt, half: HALF, sites: SITES, inside: onDarkIsland, cx: DARK.cx, cz: DARK.cz, radius: DARK.R,
   avoid: SITES.map(s => ({ x: s.x, z: s.z, r: 16 })),   // not on top of the temple pad
   blocked: (x, z) => SITES.some(s => Math.hypot(s.x - x, s.z - z) < TEMPLE_BLOCK_R + 4),
   walk: (x, z, dx, dz, y) => canWalk(groundAt, SITES, x, z, dx, dz, y)
@@ -931,16 +933,17 @@ function drawBigMap() {
     bm.fillStyle = '#fff'; bm.fillText('Crocodiles', x, y - 14);
   }
   {   // the zombie island
-    const x = (zombieIsle.cx + HALF) / WORLD * BM, y = (zombieIsle.cz + HALF) / WORLD * BM;
+    const x = (DARK.cx + HALF) / WORLD * BM, y = (DARK.cz + HALF) / WORLD * BM;
     bm.fillStyle = '#e63946'; bm.strokeStyle = '#fff'; bm.lineWidth = 2.5; bm.beginPath(); bm.arc(x, y, 7, 0, 6.283); bm.fill(); bm.stroke();
     bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center'; bm.lineJoin = 'round';
-    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Zombie Isle', x, y - 14);
-    bm.fillStyle = '#fff'; bm.fillText('Zombie Isle', x, y - 14);
+    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Dark Island', x, y - 14);
+    bm.fillStyle = '#fff'; bm.fillText('Dark Island', x, y - 14);
   }
   drawArrow(bm, px, pz, -cam.yaw, 11);
 }
 
 // ---------- Region banner ----------
+const NR_DARK = REGIONS.length;
 const banner = document.getElementById('banner');
 let curRegion = -1, bannerT = 0, regionCheck = 0;
 const tmpS = { h: 0, biome: 0 };
@@ -952,9 +955,10 @@ function updateRegion(dt) {
   regionCheck = 0.3;
   sample(player.x, player.z, tmpS, false);
   if (tmpS.h < 0.3) return;
-  if (tmpS.biome !== curRegion) {
-    curRegion = tmpS.biome;
-    banner.textContent = REGIONS[tmpS.biome].name.toUpperCase();
+  const region = isDark(player.x, player.z) ? NR_DARK : tmpS.biome;
+  if (region !== curRegion) {
+    curRegion = region;
+    banner.textContent = (region === NR_DARK ? DARK.name : REGIONS[region].name).toUpperCase();
     banner.style.opacity = 1;
     bannerT = 2.8;
   }
@@ -1146,8 +1150,9 @@ function tick(now) {
   }
   updateCoins(dt);
   safeT -= dt;
-  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
+  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && !isDark(player.x, player.z) && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
   wf.update(dt, player);
+  darkIsland.update(player, inSanctum);
   clouds.update(dt, player.x, player.z);
   updateMeat(dt);
   {

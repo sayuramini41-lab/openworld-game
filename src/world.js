@@ -42,6 +42,12 @@ export const REGIONS = [
 const NR = REGIONS.length;
 const VOLC = REGIONS.find(r => r.id === 'volcano');
 
+// ---------- Dark Island: the zombie island, out in the southern sea ----------
+// Not a REGION on purpose (no temple, no normal wildlife / trees). A narrow causeway joins it to the mainland.
+export const DARK = { name: 'Dark Island', cx: 196, cz: 320, R: 58 };
+const CAUSE_W = 5, CAUSE_Y = 1.6;
+export const isDark = (x, z) => Math.hypot(x - DARK.cx, z - DARK.cz) < DARK.R + 14;
+
 // ---------- colors ----------
 const H = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
 const K = {
@@ -136,6 +142,42 @@ function field(x, z) {
 
 // out: {h, biome, r, g, b}
 export function sample(x, z, out, wantColor) {
+  baseSample(x, z, out, wantColor);
+  darkSample(x, z, out, wantColor);
+  return out;
+}
+
+// where the causeway meets the mainland: the closest dry land north / west of the island
+let causeEnd = null;
+function findCauseEnd() {
+  const o = { h: 0, biome: 0 };
+  for (let r = DARK.R + 10; r < 260; r += 2) {
+    for (let a = Math.PI; a <= Math.PI * 2; a += 0.05) {
+      const x = DARK.cx + Math.cos(a) * r, z = DARK.cz + Math.sin(a) * r;
+      if (baseSample(x, z, o, false).h > 2.5) return { x: x + Math.cos(a) * 6, z: z + Math.sin(a) * 6 };
+    }
+  }
+  return { x: DARK.cx, z: DARK.cz };
+}
+export function causeway() { return causeEnd || (causeEnd = findCauseEnd()); }
+
+function darkSample(x, z, out, wantColor) {
+  const end = causeway();
+  const d = Math.hypot(x - DARK.cx, z - DARK.cz);
+  const ax = end.x - DARK.cx, az = end.z - DARK.cz;
+  const t = Math.max(0, Math.min(1, ((x - DARK.cx) * ax + (z - DARK.cz) * az) / (ax * ax + az * az || 1)));
+  const cd = Math.hypot(x - DARK.cx - ax * t, z - DARK.cz - az * t);
+  let h = -99;
+  if (d < DARK.R + 14) h = -9 + (12.2 + fbm(x * 0.035 + 90, z * 0.035 + 17) * 3) * smooth(DARK.R + 14, DARK.R - 8, d);
+  if (cd < CAUSE_W + 8) h = Math.max(h, -9 + (CAUSE_Y + 9) * smooth(CAUSE_W + 8, CAUSE_W, cd));
+  if (h <= out.h || h <= -8.9) return;
+  out.h = h;
+  if (!wantColor || h < -1) return;
+  const v = fbm(x * 0.09 + 5, z * 0.09 + 5, 2);
+  out.r = 0.13 + v * 0.10; out.g = 0.12 + v * 0.09; out.b = 0.15 + v * 0.08;
+}
+
+function baseSample(x, z, out, wantColor) {
   field(x, z);
   let tk = 0, best = -1, bi = 0;
   for (let i = 0; i < NR; i++) {
@@ -209,9 +251,9 @@ export function scatter() {
   for (let n = 0; n < 140000; n++) {
     const x = (rnd() - 0.5) * (WORLD - 16), z = (rnd() - 0.5) * (WORLD - 16);
     if (Math.hypot(x, z + 20) < 16) continue; // keep spawn area clear
-    sample(x, z, o, false);
+    baseSample(x, z, o, false);
     const h = o.h;
-    if (h < 1.5) continue;
+    if (h < 1.5 || isDark(x, z)) continue;
     const id = REGIONS[o.biome].id, q = rnd(), s = 0.8 + rnd() * 0.8;
     switch (id) {
       case 'plains':
@@ -244,6 +286,14 @@ export function scatter() {
         if (q < 0.25) add('palm', x, z, h, s, 0x2f9e44);
         break;
     }
+  }
+  // dead trees and black rocks on Dark Island (own loop, so the rest of the world stays exactly as before)
+  for (let n = 0, trees = 0, rocks = 0; n < 4000 && (trees < 90 || rocks < 40); n++) {
+    const a = rnd() * 6.283, d = Math.sqrt(rnd()) * (DARK.R - 4);
+    const x = DARK.cx + Math.cos(a) * d, z = DARK.cz + Math.sin(a) * d, h = heightAt(x, z);
+    if (h < 1.8) continue;
+    if (trees < 90) { out.dead.push({ x, z, y: h, s: 0.9 + rnd() * 0.9, rot: rnd() * 6.283, col: 0x1b1716 }); trees++; }
+    else { out.rock.push({ x, z, y: h, s: 0.6 + rnd() * 1.2, rot: rnd() * 6.283, col: 0x2b2830 }); rocks++; }
   }
   return out;
 }
