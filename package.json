@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node scripts/test-combat.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
