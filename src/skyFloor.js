@@ -3,6 +3,9 @@
 import G from './skyGrid.js';
 
 export const SKY_ISLE = { name: 'Sky Island', x: 70, z: 50, y: 120, scale: 0.6 };
+// the Japanese temple on the island: centre, floor height, half width of its square base (metres)
+export const SKY_TEMPLE = { x: SKY_ISLE.x + 34 * SKY_ISLE.scale, z: SKY_ISLE.z - 5 * SKY_ISLE.scale, y: SKY_ISLE.y + 14 * SKY_ISLE.scale, half: 4.5 };
+export const inSkyTemple = (x, z) => Math.max(Math.abs(x - SKY_TEMPLE.x), Math.abs(z - SKY_TEMPLE.z)) < SKY_TEMPLE.half;
 const THICK = 34;   // how far the rock reaches below the ground (metres)
 
 // ground height of the island at (x, z), or null when (x, z) is not over it
@@ -25,7 +28,9 @@ export function inSkyRock(x, z, y) {
 }
 // can someone on foot at height y step from here towards (x, z)? Not off the edge, and not up a wall higher than
 // skyFloorAt() still counts as "above" (otherwise he would slip inside the rock and fall)
-export function skyCanStep(x, z, y) {
+export function skyCanStep(x, z, y, fromX, fromZ) {
+  // the temple is solid (but whoever is already inside its square, e.g. landed there, can walk out)
+  if (inSkyTemple(x, z) && y < SKY_TEMPLE.y + 8 && !(fromX !== undefined && inSkyTemple(fromX, fromZ))) return false;
   const h = skyHeight(x, z);
   return h !== null && h - y < 1.4;
 }

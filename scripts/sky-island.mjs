@@ -36,6 +36,9 @@ for (const node of doc.getRoot().listNodes()) {
 writeFileSync(gridOut, `// baked by scripts/sky-island.mjs - do not edit\nexport default ${JSON.stringify({ STEP, X0, Z0, NX, NZ, h: grid })};\n`);
 for (let j = 0; j < NZ; j += 2) console.log(grid.slice(j * NX, (j + 1) * NX).map(h => h === null ? '.' : h < -8 ? '-' : String.fromCharCode(97 + Math.min(25, Math.max(0, Math.floor((h + 8) / 2))))).join(''));
 
+// the model's own temple is left out: the game puts the Japanese temple there instead (src/skyIsland.js)
+for (const node of doc.getRoot().listNodes()) if (/^(Tempel_|Windows_Plane|Door_Temple|Zaun_)/.test(node.getParentNode()?.getName() || '')) node.setMesh(null);
+
 await doc.transform(metalRough(), dedup(), flatten(), join(), weld(), prune(), textureCompress({ encoder: sharp, targetFormat: 'webp' }), meshopt({ encoder: MeshoptEncoder }));
 await io.write(dst, doc);
 console.log(getBounds(doc.getRoot().listScenes()[0]), doc.getRoot().listMeshes().length);

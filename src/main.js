@@ -1047,7 +1047,7 @@ function tick(now) {
       const nx = player.x + dx * step, nz = player.z + dz * step;
       if (inSkyRock(nx, nz, player.y)) return false;   // cannot fly through the rock under the Sky Island
       if (aloft) return true;
-      if (onSky) return eagleForm || (skyCanStep(nx, nz, player.y) && skyCanStep(nx + dx * 0.6, nz + dz * 0.6, player.y));   // no walking off the edge
+      if (onSky) return eagleForm || (skyCanStep(nx, nz, player.y, player.x, player.z) && skyCanStep(nx + dx * 0.6, nz + dz * 0.6, player.y, player.x, player.z));   // no walking off the edge
       return canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
     };
     // blocked by a cliff / mountain / temple: slide along it. Try the wanted direction, then turn away in steps of
