@@ -4,3 +4,4 @@
 - "Cloud" by RandyGF - https://sketchfab.com/3d-models/cloud-3a76eb255e3c4c0199bbfedb2b54342f
 License: http://creativecommons.org/licenses/by/4.0/
 - "Monkey Temple" (summit of Frostpeak) - TODO: add the original author, source link and licence of monkey_temple.glb here. Simplified for mobile (25 MB -> 2.7 MB, outline mesh removed, textures 512 px).
+- "Eagle sculpture" and "Animated eagle" (eagle statue in the Monkey Temple, eagle form) - TODO: add the original authors, source links and licences here. Simplified for mobile (6.7 MB -> 0.33 MB and 3.3 MB -> 0.6 MB).

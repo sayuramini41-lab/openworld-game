@@ -13,6 +13,8 @@ import { addDeer } from './deer.js';
 import { addElephants } from './elephants.js';
 import { addWaterfall, planWaterfall, carvePool, fallTint } from './waterfall.js';
 import { addClouds } from './clouds.js';
+import { loadEagle } from './eagle.js';
+import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -28,7 +30,8 @@ renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
 const clouds = addClouds(scene);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.1));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x446644, 1.1);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(60, 100, 30);
 scene.add(sun);
@@ -179,6 +182,55 @@ const sp = findSpawn();
 const player = { x: sp.x, y: Math.max(groundAt(sp.x, sp.z), -1), z: sp.z, face: 0, vy: 0, onGround: true };
 const cam = { yaw: 0, elev: 0.35, dist: 5.5 };
 const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
+
+// ---------- Temple sanctum + eagle power ----------
+let inSanctum = false, eaglePower = false, eagleForm = false, fading = false, eagle = null;
+const sanctum = addSanctum(scene);
+loadEagle(scene).then(e => { eagle = e; }).catch(e => console.warn('eagle model failed', e));
+const fadeEl = document.getElementById('fade'), eagleBtn = document.getElementById('btn-eagle');
+const bagPowers = document.getElementById('bag-powers');
+function say(text, secs) { banner.textContent = text; banner.style.opacity = 1; bannerT = secs; }
+function setEagle(on) {
+  if (!eagle || on === eagleForm) return;
+  eagleForm = on;
+  eagle.burst(player.x, player.y + 0.8, player.z, on ? 0xfff2c0 : 0xffd080);
+  eagle.show(on);
+  eagleBtn.textContent = on ? 'HUMAN \u21c4' : 'EAGLE \u21c4';
+  eagleBtn.classList.toggle('on', on);
+  player.vy = 0;
+  if (on) say('EAGLE FORM  -  hold JUMP to fly', 2.2);
+}
+eagleBtn.addEventListener('touchstart', e => { e.preventDefault(); if (eaglePower && !inSanctum && !fading) setEagle(!eagleForm); }, { passive: false });
+eagleBtn.addEventListener('click', () => { if (eaglePower && !inSanctum && !fading) setEagle(!eagleForm); });
+// fade to black, switch place, fade back
+function teleport(fn) {
+  fading = true; fadeEl.style.opacity = 1;
+  setTimeout(() => { fn(); fadeEl.style.opacity = 0; setTimeout(() => { fading = false; }, 350); }, 380);
+}
+function enterSanctum() {
+  teleport(() => {
+    if (eagleForm) setEagle(false);
+    inSanctum = true; sanctum.setInside(true);
+    player.x = SANCT_IN.x; player.z = SANCT_IN.z; player.y = SANCT_IN.y; player.vy = 0; player.face = Math.PI; cam.yaw = 0; cam.elev = 0.3;
+    hemi.color.set(0xffb878); hemi.groundColor.set(0x5a3010); hemi.intensity = 1.0; sun.intensity = 0.1;
+    say('MONKEY TEMPLE  -  INNER SANCTUM', 2.6);
+  });
+}
+function leaveSanctum() {
+  teleport(() => {
+    inSanctum = false; sanctum.setInside(false);
+    player.x = GATE_OUT.x; player.z = GATE_OUT.z; player.face = GATE_OUT.face; cam.yaw = GATE_OUT.face + Math.PI;
+    player.y = Math.max(groundAt(player.x, player.z), floorAt(player.x, player.z, player.y + 3)); player.vy = 0;
+    hemi.color.set(0xffffff); hemi.groundColor.set(0x446644); hemi.intensity = 1.1; sun.intensity = 1.2;
+  });
+}
+function gainEagle() {
+  eaglePower = true; sanctum.gain();
+  eagleBtn.style.display = 'block'; eagleBtn.classList.add('pulse');
+  bagPowers.textContent = 'POWERS: EAGLE FORM';
+  bagPulse();
+  say('EAGLE POWER!  tap the EAGLE button to transform', 4);
+}
 
 // ---------- Touch controls ----------
 const joyBase = document.getElementById('joy-base');
@@ -671,13 +723,16 @@ function tick(now) {
   const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw);
   const vx = mx * cos + mz * sin;
   const vz = -mx * sin + mz * cos;
-  const speed = input.sprint ? 14 : 8;
-  const moving = Math.hypot(vx, vz) > 0.05;
+  const speed = eagleForm ? (input.sprint ? 19 : 13) : (input.sprint ? 14 : 8);
+  const fireOn = input.fire && !eagleForm && !inSanctum && !fading;
+  if (fading) { mx = 0; mz = 0; }
+  const moving = !fading && Math.hypot(vx, vz) > 0.05;
 
   if (moving) {
     const step = speed * dt;
     const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
-    const free = (dx, dz) => canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
+    const aloft = eagleForm && player.y > groundAt(player.x, player.z) + 1.2;   // an eagle in the air flies over cliffs and walls
+    const free = (dx, dz) => inSanctum || aloft || canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
     // blocked by a cliff / mountain / temple: try to slide along it
     if (free(ux, uz)) { player.x += vx * step; player.z += vz * step; }
     else if (Math.abs(ux) > 0.2 && free(Math.sign(ux), 0)) player.x += vx * step;
@@ -687,15 +742,34 @@ function tick(now) {
   const lim = HALF - 8;
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
+  if (inSanctum) {   // round room: stay inside the walls, walk round the statue and braziers
+    const rx = player.x - SANCT.x, rz = player.z - SANCT.z, rr = Math.hypot(rx, rz), RL = SANCT.R - 1.0;
+    if (rr > RL) { player.x = SANCT.x + rx / rr * RL; player.z = SANCT.z + rz / rr * RL; }
+    for (const s of sanctum.solids) {
+      const sx = player.x - s.x, sz = player.z - s.z, sd = Math.hypot(sx, sz), need = s.r + 0.4;
+      if (sd < need) { const k = need / (sd || 1e-3); player.x = s.x + (sd ? sx * k : need); player.z = s.z + (sd ? sz * k : 0); }
+    }
+  }
 
-  const ground = Math.max(floorAt(player.x, player.z, player.y), -1.2);
-  if (input.jump && player.onGround) { player.vy = 9; player.onGround = false; }
-  // stay glued to the ground when walking downhill instead of floating off it
-  if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
-  player.vy -= 25 * dt;
-  player.y += player.vy * dt;
-  if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
-  else player.onGround = false;
+  const ground = inSanctum ? SANCT.y : Math.max(floorAt(player.x, player.z, player.y), -1.2);
+  if (eagleForm) {
+    // eagle: hold JUMP to climb, let go to glide down; it lands when it touches the ground
+    const want = input.jump ? 7 : (player.y > ground + 0.05 ? -3.2 : 0);
+    player.vy += (want - player.vy) * Math.min(1, dt * 4);
+    player.y += player.vy * dt;
+    player.y = Math.min(player.y, ground + 70);
+    if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
+    else player.onGround = false;
+  } else {
+    if (input.jump && player.onGround && !fading) { player.vy = 9; player.onGround = false; }
+    // stay glued to the ground when walking downhill instead of floating off it
+    if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
+    player.vy -= 25 * dt;
+    player.y += player.vy * dt;
+    if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
+    else player.onGround = false;
+    if (inSanctum && player.y > SANCT.y + SANCT.H - 2.4) { player.y = SANCT.y + SANCT.H - 2.4; player.vy = Math.min(0, player.vy); }
+  }
 
   let aimX = -sin, aimZ = -cos;
   const curW = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
@@ -705,7 +779,7 @@ function tick(now) {
     aimX = ldx / lh; aimZ = ldz / lh;
   }
   fireCd -= dt;
-  if (input.fire) {
+  if (fireOn) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = curW;
@@ -750,37 +824,53 @@ function tick(now) {
   wf.update(dt, player);
   clouds.update(dt, player.x, player.z);
   updateMeat(dt);
+  {
+    const ev = fading ? null : sanctum.update(dt, player, inSanctum);
+    if (ev === 'enter') enterSanctum();
+    else if (ev === 'exit') leaveSanctum();
+    else if (ev === 'statue') gainEagle();
+    else if (ev === 'near' && !eaglePower) say('WALK THROUGH THE FIRE GATE', 2.5);
+    else if (ev === 'near') say('THE FIRE GATE  -  EAGLE STATUE INSIDE', 2.2);
+    if (eagle) eagle.update(dt, { x: player.x, y: player.y, z: player.z, face: player.face, vy: player.vy, flying: !player.onGround });
+  }
+  hero.visible = !eagleForm;
   hero.position.set(player.x, player.y, player.z);
   hero.rotation.y = player.face;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
   const weaponId = owned[slot];
   const melee = !!weaponId && !!WEAPONS[weaponId].melee;
-  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: input.fire && !melee, noGun: !!weaponId, swing: swingT, w: weaponId };
+  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId };
   if (rig) {
     rig.update(dt, anim);
   } else {
     const sw = moving && player.onGround ? Math.sin(walkT) * 0.8 : 0;
     legL.rotation.x = sw; legR.rotation.x = -sw;
     armL.rotation.x = -sw;
-    armR.rotation.x = input.fire ? -1.45 : sw;
+    armR.rotation.x = fireOn ? -1.45 : sw;
   }
 
   if (heldMesh) holdWeapon(heldMesh, hero, rig, weaponId, swingT);
 
   const ce = Math.cos(cam.elev), se = Math.sin(cam.elev);
-  const cx = player.x + sin * cam.dist * ce;
-  const cz = player.z + cos * cam.dist * ce;
-  let cy = player.y + 1.6 + se * cam.dist;
+  const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : 1) * (inSanctum ? 0.8 : 1);
+  const cx = player.x + sin * camD * ce;
+  const cz = player.z + cos * camD * ce;
+  let cy = player.y + eyeH + 0.1 + se * camD;
   cy = Math.max(cy, groundAt(cx, cz) + 0.8, 0.5);
   // pull the camera in when a hill would hide the player
-  const hy = player.y + 1.5;
+  const hy = player.y + eyeH;
   let k = 1;
   for (let i = 3; i <= 10; i++) {
     const f = i / 10;
     if (groundAt(player.x + (cx - player.x) * f, player.z + (cz - player.z) * f) + 0.3 > hy + (cy - hy) * f) { k = Math.max(0.25, f - 0.1); break; }
   }
   camera.position.set(player.x + (cx - player.x) * k, hy + (cy - hy) * k, player.z + (cz - player.z) * k);
-  camera.lookAt(player.x, player.y + 1.5, player.z);
+  if (inSanctum) {   // keep the camera inside the round room
+    const ox = camera.position.x - SANCT.x, oz = camera.position.z - SANCT.z, od = Math.hypot(ox, oz), OL = SANCT.R - 0.8;
+    if (od > OL) { camera.position.x = SANCT.x + ox / od * OL; camera.position.z = SANCT.z + oz / od * OL; }
+    camera.position.y = Math.max(SANCT.y + 0.6, Math.min(SANCT.y + SANCT.H - 0.6, camera.position.y));
+  }
+  camera.lookAt(player.x, player.y + eyeH, player.z);
 
   if (lockEl) {
     if (lockT) {
