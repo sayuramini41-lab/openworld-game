@@ -17,6 +17,7 @@ import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
 import { addCave, CAVE, CAVE_IN } from './cave.js';
 import { addCrocs, findCrocLakes } from './crocs.js';
+import { addZombies } from './zombies.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -312,7 +313,7 @@ function hurtPlayer(dmg, fx, fz, src = 'guard') {
   striker.cancel(); combo.reset();
   const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
   if (canWalk(groundAt, SITES, player.x, player.z, ux, uz, player.y)) { player.x += ux * 1.2; player.z += uz * 1.2; }   // knocked back
-  if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else defeatedByGuard(); }
+  if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else if (src === 'zombie') defeatedByZombie(); else defeatedByGuard(); }
 }
 // last place the player stood that was dry, flat and well away from the crocodile lakes
 const lastSafe = { x: player.x, z: player.z }; let safeT = 0;
@@ -323,6 +324,16 @@ function defeatedByCroc() {
     setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); combo.reset();
     player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
     player.y = Math.max(groundAt(player.x, player.z), 0.2);
+  });
+}
+function defeatedByZombie() {
+  if (fading) return;
+  say('THE ZOMBIES GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
+  teleport(() => {
+    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); combo.reset();
+    player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
+    player.y = Math.max(groundAt(player.x, player.z), 0.2);
+    if (zombies) zombies.calmAll();
   });
 }
 function defeatedByGuard() {
@@ -345,6 +356,10 @@ function resolveStrike(move) {
   if (crocs && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
     if (ch) { say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); return; }
+  }
+  if (zombies && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
+    const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
+    if (zh) { say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT', 1); return; }
   }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
@@ -612,6 +627,40 @@ addCrocs(scene, crocLakes, () => { banner.textContent = 'CROCODILE DOWN'; banner
   .then(c => { crocs = c; })
   .catch(e => console.warn('crocodile model failed', e));
 
+// ---------- Zombies: packs of giants roam the land; every dead zombie drops a coin ----------
+let zombies = null;
+let coins = 0;
+const coinEl = document.getElementById('coin-count'), coinBagEl = document.getElementById('coins-bag');
+const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.07, 24).rotateX(Math.PI / 2);
+const coinMat = new THREE.MeshLambertMaterial({ color: 0xffc933, emissive: 0x6a4a00 });
+const coinPickups = [];   // { x, z, y, mesh, time }
+function setCoins(n) { coins = n; coinEl.textContent = '\u25CF ' + coins; coinBagEl.textContent = 'COINS: ' + coins; }
+function dropCoin(x, y, z) {
+  const mesh = new THREE.Mesh(coinGeo, coinMat);
+  mesh.position.set(x, y + 0.9, z); scene.add(mesh);
+  coinPickups.push({ x, z, y, mesh, time: 0 });
+}
+function updateCoins(dt) {
+  for (let i = coinPickups.length - 1; i >= 0; i--) {
+    const c = coinPickups[i];
+    c.time += dt;
+    c.mesh.position.y = c.y + 0.9 + Math.sin(c.time * 4) * 0.1; c.mesh.rotation.y += dt * 3;
+    if (Math.hypot(c.x - player.x, c.z - player.z) < 2.6 && Math.abs(c.y - player.y) < 3) {
+      scene.remove(c.mesh); coinPickups.splice(i, 1);
+      setCoins(coins + 1); bagPulse(); say('COIN +1', 1.2);
+    }
+  }
+}
+const zombieEnv = {
+  groundAt, half: HALF, sites: SITES,
+  avoid: [...SITES.map(s => ({ x: s.x, z: s.z, r: 55 })), { x: player.x, z: player.z, r: 110 }, { x: SUMMIT.x, z: SUMMIT.z, r: 80 }, { x: wf.base.x, z: wf.base.z, r: 70 }],
+  blocked: (x, z) => SITES.some(s => Math.hypot(s.x - x, s.z - z) < TEMPLE_BLOCK_R + 4),
+  walk: (x, z, dx, dz, y) => canWalk(groundAt, SITES, x, z, dx, dz, y)
+};
+addZombies(scene, zombieEnv, pos => dropCoin(pos.x, pos.y, pos.z))
+  .then(z => { zombies = z; })
+  .catch(e => console.warn('zombie model failed', e));
+
 // ---------- Bag: collected items live in a panel opened with the bag button ----------
 const bagBtn = document.getElementById('btn-bag'), bagPanel = document.getElementById('bag-panel');
 const bagWeapons = document.getElementById('bag-weapons');
@@ -674,9 +723,10 @@ function shoot(dirx, dirz, w, lock) {
 
 // ranged aim assist: the animal closest to the aim line (in front of the player and in range) gets locked
 function findAimTarget(ax, az, range) {
-  if (!deer || !deer.deer) return null;
+  const targets = [...(deer && deer.deer ? deer.deer : []), ...(zombies ? zombies.zombies : [])];
+  if (!targets.length) return null;
   let best = null, bestScore = Infinity;
-  for (const a of deer.deer) {
+  for (const a of targets) {
     if (!a.alive) continue;
     const dx = a.x - player.x, dz = a.z - player.z;
     const fwd = dx * ax + dz * az;
@@ -709,6 +759,10 @@ function meleeHit(id) {
   if (crocs && w.melee) {
     const ch = crocs.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
     if (ch) say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1);
+  }
+  if (zombies && w.melee) {
+    const zh = zombies.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
+    if (zh) say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : (w.smash ? 'HAMMER SMASH!' : 'ZOMBIE HIT'), 1);
   }
   if (w.smash) smashRocks(w);
   if (!w.cut || !treeLOD) return;
@@ -787,6 +841,13 @@ function drawMinimap() {
     const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) drawCrocIcon(mm, MM / 2 + x, MM / 2 + y, 0.55);
+  }
+  if (zombies) for (const z of zombies.zombies) {   // zombies close by show as red dots
+    if (!z.alive) continue;
+    const dx = (z.x - player.x) * k, dz = (z.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = '#ff2a2a'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 3, 0, 6.283); mm.fill(); }
   }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
 }
@@ -1044,6 +1105,12 @@ function tick(now) {
       say(crocHit.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1);
       continue;
     }
+    const zombieHit = zombies && zombies.hitBullet(from, to, b.dmg);
+    if (zombieHit) {
+      scene.remove(b.mesh); bullets.splice(i, 1);
+      say(zombieHit.killed ? 'ZOMBIE DOWN  +1 COIN' : (zombieHit.head ? 'HEADSHOT!' : 'ZOMBIE HIT'), 1);
+      continue;
+    }
     if (elephants && elephants.blocks(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z)) b.life = 0;   // elephants stop shots
     if (guard && guard.blocksShot(b.mesh.position)) {   // the demon shrugs shots off: only punches and kicks hurt him
       guard.spark(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0.5); b.life = 0;
@@ -1063,8 +1130,13 @@ function tick(now) {
     const bites = crocs.update(dt, player);
     if (!inSanctum && !fading && invT <= 0) for (const b of bites) { hurtPlayer(b.dmg, b.x, b.z, 'croc'); say('CROCODILE BITE!  -' + b.dmg, 1.2); break; }
   }
+  if (zombies) {
+    const zh = zombies.update(dt, player, camera, !inSanctum && !fading);
+    if (!inSanctum && !fading && invT <= 0) for (const h of zh) { hurtPlayer(h.dmg, h.x, h.z, 'zombie'); say('ZOMBIE HIT!  -' + h.dmg, 1.2); break; }
+  }
+  updateCoins(dt);
   safeT -= dt;
-  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && groundAt(player.x, player.z) > 1.2 && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
+  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
   wf.update(dt, player);
   clouds.update(dt, player.x, player.z);
   updateMeat(dt);
