@@ -7,6 +7,7 @@ export const FLAT_R = 17, BLEND_R = 28;   // flat pad under a temple, then blend
 export const TEMPLE_BLOCK_R = 6.2;        // the temple itself is solid
 export const MAX_SLOPE = 1.2;             // about 50 degrees: steep volcano / mountain sides can be climbed, cliffs cannot
 export const MAX_ALT = Infinity;          // no height limit: every summit can be reached
+export const MAX_DOWN = 2.6;               // steepest slope the player may walk down (about 69 degrees)
 export const STEP_UP = 0.55;              // highest step the player can walk up (temple stairs are ~0.3)
 
 // Walkable path to the island temple, which the sea cuts off.
@@ -97,7 +98,8 @@ export function canWalk(groundAt, sites, x, z, dx, dz, py = -Infinity) {
   const h0 = groundAt(x, z), h1 = groundAt(x + dx * PROBE, z + dz * PROBE);
   const slope = (h1 - h0) / PROBE;
   if (h1 < -1.0 && slope <= 0) return false;                 // deep water
-  if (Math.abs(slope) > MAX_SLOPE) return false;             // cliffs, both up and down
+  if (slope > MAX_SLOPE) return false;                       // cliffs going up
+  if (slope < -MAX_DOWN) return false;                       // sheer drops (a steep slope DOWN is allowed, so the player can never be trapped on a mountain side)
   if (h1 > MAX_ALT && slope > 0) return false;               // high mountains
   return true;
 }

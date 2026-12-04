@@ -250,7 +250,7 @@ addGuard(scene, { surfaceAt: (x, z) => templeSurface(SITES, x, z), floorAt: (x, 
 
 // Safety net: if the player ever ends up inside a temple wall / railing / pillar (a knock-back, a squeeze against
 // the demon, a jump), lift him to the nearest free floor spot so he can never be trapped.
-let stuckT = 0;
+let stuckT = 0, blockedT = 0;
 function unstickPlayer() {
   const s = templeSurface(SITES, player.x, player.z);
   if (s === null || isFinite(s)) { stuckT = 0; return; }
@@ -824,10 +824,20 @@ function tick(now) {
     const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
     const aloft = eagleForm && player.y > groundAt(player.x, player.z) + 1.2;   // an eagle in the air flies over cliffs and walls
     const free = (dx, dz) => inSanctum || aloft || canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
-    // blocked by a cliff / mountain / temple: try to slide along it
-    if (free(ux, uz)) { player.x += vx * step; player.z += vz * step; }
-    else if (Math.abs(ux) > 0.2 && free(Math.sign(ux), 0)) player.x += vx * step;
-    else if (Math.abs(uz) > 0.2 && free(0, Math.sign(uz))) player.z += vz * step;
+    // blocked by a cliff / mountain / temple: slide along it. Try the wanted direction, then turn away in steps of
+    // 30 degrees on both sides (so a steep mountain side never stops the player dead), and as a last resort walk downhill.
+    let went = false;
+    for (const a of [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]) {
+      const ca = Math.cos(a), sa = Math.sin(a), rx = ux * ca - uz * sa, rz = ux * sa + uz * ca;
+      if (!free(rx, rz)) continue;
+      const k = a === 0 ? 1 : 0.8 - Math.abs(a) * 0.15;   // sliding sideways is a little slower
+      player.x += rx * step * k; player.z += rz * step * k; went = true; break;
+    }
+    if (went) blockedT = 0;
+    else if ((blockedT += dt) > 0.35) {   // boxed in on every side: slide down the slope so the player is never stuck
+      const e = 0.8, gx = groundAt(player.x + e, player.z) - groundAt(player.x - e, player.z), gz = groundAt(player.x, player.z + e) - groundAt(player.x, player.z - e), gl = Math.hypot(gx, gz);
+      if (gl > 0.05) { player.x -= gx / gl * step; player.z -= gz / gl * step; }
+    }
     player.face = angleLerp(player.face, Math.atan2(vx, vz), Math.min(1, dt * 12));
   }
   const lim = HALF - 8;
