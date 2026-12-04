@@ -19,6 +19,8 @@ import { addCave, CAVE, CAVE_IN } from './cave.js';
 import { addCrocs, findCrocLakes } from './crocs.js';
 import { addZombies } from './zombies.js';
 import { addDarkIsland } from './darkIsland.js';
+import { addSkyIsland } from './skyIsland.js';
+import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -79,6 +81,8 @@ function groundAt(x, z) {
 
 // height the player stands on: the terrain, or a temple stair / courtyard floor when it is within step reach
 function floorAt(x, z, py) {
+  const sky = skyFloorAt(x, z, py);
+  if (sky !== null) return sky;
   const g = groundAt(x, z), t = templeSurface(SITES, x, z);
   return t !== null && t !== BLOCKED && t > g && t <= py + 0.6 ? t : g;
 }
@@ -151,6 +155,9 @@ const rockMesh = inst(T.rock, [
 ], { yoff: 0.2 })[0];
 
 const darkIsland = addDarkIsland(scene, groundAt, { hemi, sun, water, sky: SKY });
+
+addSkyIsland(scene).catch(e => console.warn('sky island model failed', e));
+const onSkyIsland = () => player.y > SKY_ISLE.y - 20 && skyHeight(player.x, player.z) !== null;
 
 // ---------- Character (low-poly, faces +Z) ----------
 function box(w, h, d, color) {
@@ -274,7 +281,7 @@ function gainEagle() {
   eagleBtn.style.display = 'block'; eagleBtn.classList.add('pulse');
   bagPowers.textContent = 'POWERS: EAGLE FORM';
   bagPulse();
-  say('EAGLE POWER!  tap the EAGLE button to transform', 4);
+  say('EAGLE POWER!  transform and fly up to the Sky Island', 4);
 }
 
 // ---------- Fight: punch / kick, player health, the demon guardian of the fire gate ----------
@@ -854,6 +861,12 @@ function drawMinimap() {
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = '#ff2a2a'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 3, 0, 6.283); mm.fill(); }
   }
+  {   // Sky Island
+    const dx = (SKY_ISLE.x - player.x) * k, dz = (SKY_ISLE.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) { mm.strokeStyle = '#fff'; mm.lineWidth = 2; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 6, 0, 6.283); mm.stroke(); }
+  }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
 }
 // little green crocodile marker for the maps
@@ -939,11 +952,18 @@ function drawBigMap() {
     bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Dark Island', x, y - 14);
     bm.fillStyle = '#fff'; bm.fillText('Dark Island', x, y - 14);
   }
+  {   // Sky Island (eagle only)
+    const x = (SKY_ISLE.x + HALF) / WORLD * BM, y = (SKY_ISLE.z + HALF) / WORLD * BM;
+    bm.strokeStyle = '#fff'; bm.lineWidth = 3; bm.beginPath(); bm.arc(x, y, 9, 0, 6.283); bm.stroke();
+    bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center';
+    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Sky Island', x, y - 15);
+    bm.fillStyle = '#fff'; bm.fillText('Sky Island', x, y - 15);
+  }
   drawArrow(bm, px, pz, -cam.yaw, 11);
 }
 
 // ---------- Region banner ----------
-const NR_DARK = REGIONS.length;
+const NR_DARK = REGIONS.length, NR_SKY = NR_DARK + 1;
 const banner = document.getElementById('banner');
 let curRegion = -1, bannerT = 0, regionCheck = 0;
 const tmpS = { h: 0, biome: 0 };
@@ -954,11 +974,11 @@ function updateRegion(dt) {
   if (regionCheck > 0) return;
   regionCheck = 0.3;
   sample(player.x, player.z, tmpS, false);
-  if (tmpS.h < 0.3) return;
-  const region = isDark(player.x, player.z) ? NR_DARK : tmpS.biome;
+  if (tmpS.h < 0.3 && !onSkyIsland()) return;
+  const region = onSkyIsland() ? NR_SKY : isDark(player.x, player.z) ? NR_DARK : tmpS.biome;
   if (region !== curRegion) {
     curRegion = region;
-    banner.textContent = (region === NR_DARK ? DARK.name : REGIONS[region].name).toUpperCase();
+    banner.textContent = (region === NR_SKY ? SKY_ISLE.name : region === NR_DARK ? DARK.name : REGIONS[region].name).toUpperCase();
     banner.style.opacity = 1;
     bannerT = 2.8;
   }
@@ -1011,7 +1031,15 @@ function tick(now) {
     const step = speed * dt;
     const l = Math.hypot(vx, vz), ux = vx / l, uz = vz / l;
     const aloft = eagleForm && player.y > groundAt(player.x, player.z) + 1.2;   // an eagle in the air flies over cliffs and walls
-    const free = (dx, dz) => inSanctum || aloft || canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
+    const onSky = !inSanctum && onSkyIsland();
+    const free = (dx, dz) => {
+      if (inSanctum) return true;
+      const nx = player.x + dx * step, nz = player.z + dz * step;
+      if (inSkyRock(nx, nz, player.y)) return false;   // cannot fly through the rock under the Sky Island
+      if (aloft) return true;
+      if (onSky) return eagleForm || (skyCanStep(nx, nz, player.y) && skyCanStep(nx + dx * 0.6, nz + dz * 0.6, player.y));   // no walking off the edge
+      return canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y);
+    };
     // blocked by a cliff / mountain / temple: slide along it. Try the wanted direction, then turn away in steps of
     // 30 degrees on both sides (so a steep mountain side never stops the player dead), and as a last resort walk downhill.
     let went = false;
@@ -1022,7 +1050,7 @@ function tick(now) {
       player.x += rx * step * k; player.z += rz * step * k; went = true; break;
     }
     if (went) blockedT = 0;
-    else if ((blockedT += dt) > 0.35) {   // boxed in on every side: slide down the slope so the player is never stuck
+    else if (!onSky && (blockedT += dt) > 0.35) {   // boxed in on every side: slide down the slope so the player is never stuck
       const e = 0.8, gx = groundAt(player.x + e, player.z) - groundAt(player.x - e, player.z), gz = groundAt(player.x, player.z + e) - groundAt(player.x, player.z - e), gl = Math.hypot(gx, gz);
       if (gl > 0.05) { player.x -= gx / gl * step; player.z -= gz / gl * step; }
     }
@@ -1045,8 +1073,10 @@ function tick(now) {
     // eagle: hold JUMP to climb, let go to glide down; it lands when it touches the ground
     const want = input.jump ? 7 : (player.y > ground + 0.05 ? -3.2 : 0);
     player.vy += (want - player.vy) * Math.min(1, dt * 4);
+    const before = player.y;
     player.y += player.vy * dt;
-    player.y = Math.min(player.y, ground + 70);
+    player.y = Math.min(player.y, Math.max(ground + 70, SKY_ISLE.y + 45));
+    if (inSkyRock(player.x, player.z, player.y)) { player.y = before; player.vy = Math.min(0, player.vy); }   // bumped into the underside
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
     else player.onGround = false;
   } else {
@@ -1081,7 +1111,7 @@ function tick(now) {
   if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
   combo.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
   { const sr = striker.update(dt); if (sr.hit) resolveStrike(sr.hit); }
-  if (!inSanctum && !eagleForm && !fading) unstickPlayer();
+  if (!inSanctum && !eagleForm && !fading && !onSkyIsland()) unstickPlayer();
   if (guard) {
     guard.collide(player);
     const g = guard.update(dt, player);
@@ -1150,7 +1180,7 @@ function tick(now) {
   }
   updateCoins(dt);
   safeT -= dt;
-  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && !isDark(player.x, player.z) && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
+  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && player.y < SKY_ISLE.y - 20 && !isDark(player.x, player.z) && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
   wf.update(dt, player);
   darkIsland.update(player, inSanctum);
   clouds.update(dt, player.x, player.z);
@@ -1197,6 +1227,7 @@ function tick(now) {
   const cz = player.z + cos * camD * ce;
   let cy = player.y + eyeH + 0.1 + se * camD;
   cy = Math.max(cy, groundAt(cx, cz) + 0.8, 0.5);
+  if (onSkyIsland()) cy = Math.max(cy, (skyHeight(cx, cz) ?? -Infinity) + 0.8);
   // pull the camera in when a hill would hide the player
   const hy = player.y + eyeH;
   let k = 1;
