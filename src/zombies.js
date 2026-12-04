@@ -1,10 +1,11 @@
 // Zombies: big, slow-looking but dangerous undead that roam the land in packs. They notice the player from far away,
 // chase him almost as fast as he walks, and hit hard (the health bar goes down). They can be fought with everything
 // the player has (punch / kick, katana, hammer, any gun). Each dead zombie drops a coin.
-// Model: "Zombie" by David Glynch (Sketchfab, Standard licence). The GLB is used as it is: natural size, no recompression.
+// Model: "Zombie" by David Glynch (Sketchfab, Standard licence). The GLB was shrunk from 13 MB to 1.3 MB (scripts/zombie/optimize.mjs); same mesh, rig, animation and size.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export const ZOMBIE = {
   scale: 1,                 // 1 = the size of the GLB (about 3.7 m tall - a giant next to the 1.8 m hero)
@@ -51,7 +52,7 @@ export function findIsland(heightAt, sx, sz) {
 }
 
 export async function loadZombieTemplate() {
-  const gltf = await new Promise((res, rej) => new GLTFLoader().load('./models/zombie.glb', res, undefined, rej));
+  const gltf = await new Promise((res, rej) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./models/zombie.glb', res, undefined, rej));
   const tpl = gltf.scene;
   tpl.traverse(o => {
     if (!o.isMesh && !o.isSkinnedMesh) return;
@@ -59,15 +60,24 @@ export async function loadZombieTemplate() {
     const m = o.material;
     o.material = new THREE.MeshLambertMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, emissive: 0x10140e, side: THREE.DoubleSide });
   });
+  return { tpl, clip: gltf.animations[0] || null, footY: measureFootY(tpl, gltf.animations[0]) };
+}
+
+// height of the lowest point of the skinned mesh in the first frame of the animation (the bind pose is not reliable once
+// the file is quantised), so the feet can be put on the ground
+export function measureFootY(tpl, clip) {
+  const mixer = new THREE.AnimationMixer(tpl);
+  if (clip) { mixer.clipAction(clip).play(); mixer.setTime(0); }
   tpl.updateMatrixWorld(true);
-  // feet on the ground: lowest bind-pose vertex
   let minY = Infinity; const v = new THREE.Vector3();
   tpl.traverse(o => {
     if (!o.isSkinnedMesh) return;
+    o.skeleton.update();
     const p = o.geometry.attributes.position;
-    for (let i = 0; i < p.count; i += 7) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (v.y < minY) minY = v.y; }
+    for (let i = 0; i < p.count; i += 3) { o.applyBoneTransform(i, v.fromBufferAttribute(p, i)); v.applyMatrix4(o.matrixWorld); if (v.y < minY) minY = v.y; }
   });
-  return { tpl, clip: gltf.animations[0] || null, footY: isFinite(minY) ? minY : 0 };
+  mixer.stopAllAction(); mixer.uncacheRoot(tpl);
+  return isFinite(minY) ? minY : 0;
 }
 
 // env: { groundAt(x,z), sites:[{x,z}], half, avoid:[{x,z,r}], inside(x,z) -> bool (the zombie island), blocked(x,z) -> bool, walk(x,z,dx,dz,y) -> bool }
