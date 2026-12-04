@@ -23,6 +23,14 @@
     #btn-fire { width: 74px; height: 74px; right: calc(132px + env(safe-area-inset-right)); bottom: calc(70px + env(safe-area-inset-bottom)); background: rgba(220,50,50,.8); }
     #btn-sprint { width: 62px; height: 62px; right: calc(46px + env(safe-area-inset-right)); bottom: calc(142px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.22); }
     .btn.on { filter: brightness(1.5); transform: scale(.94); }
+    #btn-punch { width: 68px; height: 68px; right: calc(214px + env(safe-area-inset-right)); bottom: calc(114px + env(safe-area-inset-bottom)); background: rgba(235,120,30,.85); font-size: 12px; }
+    #btn-kick { width: 68px; height: 68px; right: calc(214px + env(safe-area-inset-right)); bottom: calc(38px + env(safe-area-inset-bottom)); background: rgba(90,110,235,.85); font-size: 12px; }
+    #hurt { position: fixed; inset: 0; box-shadow: inset 0 0 90px 24px rgba(255,0,0,.75); opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 6; }
+    #boss { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(38vw, 250px); display: none; text-align: center; pointer-events: none; z-index: 6; }
+    #boss-name { color: #ffb4a0; font: bold 12px Georgia, serif; letter-spacing: 2px; text-shadow: 0 0 4px #000; margin-bottom: 3px; }
+    #boss-bar { height: 10px; border: 2px solid #fff; border-radius: 7px; background: rgba(0,0,0,.55); overflow: hidden; }
+    #boss-fill { width: 100%; height: 100%; background: #c0302a; }
+    #combo { position: fixed; top: 27%; left: 0; right: 0; text-align: center; color: #ffd84a; font: bold 24px Georgia, serif; letter-spacing: 2px; text-shadow: 0 0 8px #000, 0 0 3px #000; opacity: 0; transition: opacity .35s; pointer-events: none; }
     #btn-sprint.active { background: rgba(60,180,90,.85); }
 
     #bigmap { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; flex-direction: column; }
@@ -59,6 +67,9 @@
   <div id="hud">FPS: --</div>
   <div id="banner"></div>
   <div id="lock"></div>
+  <div id="hurt"></div>
+  <div id="boss"><div id="boss-name">DEMON GUARDIAN</div><div id="boss-bar"><div id="boss-fill"></div></div></div>
+  <div id="combo"></div>
   <button id="btn-weapon" class="ui">PISTOL</button>
   <button id="btn-eagle" class="ui">EAGLE &#x21c4;</button>
   <div id="fade"></div>
@@ -80,6 +91,8 @@
   <div id="joy-base"><div id="joy-knob"></div></div>
   <div class="btn" id="btn-jump">JUMP</div>
   <div class="btn" id="btn-fire">FIRE</div>
+  <div class="btn" id="btn-punch">PUNCH</div>
+  <div class="btn" id="btn-kick">KICK</div>
   <div class="btn" id="btn-sprint">RUN</div>
 
   <div id="bigmap" class="ui">
