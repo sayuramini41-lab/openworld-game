@@ -248,6 +248,22 @@ addGuard(scene, { surfaceAt: (x, z) => templeSurface(SITES, x, z), floorAt: (x, 
   .then(g => { guard = g; sanctum.setSealed(true); })
   .catch(e => console.warn('guard model failed', e));   // no guard model -> the gate simply stays open
 
+// Safety net: if the player ever ends up inside a temple wall / railing / pillar (a knock-back, a squeeze against
+// the demon, a jump), lift him to the nearest free floor spot so he can never be trapped.
+let stuckT = 0;
+function unstickPlayer() {
+  const s = templeSurface(SITES, player.x, player.z);
+  if (s === null || isFinite(s)) { stuckT = 0; return; }
+  stuckT += 1;
+  for (let r = 0.5; r <= 8; r += 0.5) {
+    for (let a = 0; a < 6.28; a += 0.4) {
+      const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r, f = templeSurface(SITES, x, z);
+      if (f !== null && isFinite(f) && Math.abs(f - player.y) < 1.5) {
+        player.x = x; player.z = z; player.y = f; player.vy = 0; player.onGround = true; striker.cancel(); stuckT = 0; return;
+      }
+    }
+  }
+}
 function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; }
 function hurtPlayer(dmg, fx, fz) {
   setHp(hp - dmg); invT = 0.8; hpIdleT = 0;
@@ -867,6 +883,7 @@ function tick(now) {
   if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
   combo.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
   { const sr = striker.update(dt); if (sr.hit) resolveStrike(sr.hit); }
+  if (!inSanctum && !eagleForm && !fading) unstickPlayer();
   if (guard) {
     guard.collide(player);
     const g = guard.update(dt, player);

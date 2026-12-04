@@ -160,13 +160,25 @@ export async function addGuard(scene, env) {
   };
   G.blocksShot = p => G.ready && brain.alive && Math.hypot(p.x - G.x, p.z - G.z) < G.radius + 0.4 && p.y > G.y && p.y < G.y + GUARD_HEIGHT;
   G.inReach = (px, pz, range) => G.ready && brain.alive && Math.hypot(px - G.x, pz - G.z) - G.radius <= range + 0.5;
-  // he is solid: push the player out of his body
+  // he is solid: push the player out of his body. The push must never shove the player into a wall, the railing or
+  // off the platform (that is what used to wedge the player in the temple): if the player has no room, the demon
+  // gives way instead, and if neither can move they simply overlap for a moment rather than get stuck.
+  const standable = (x, z, y) => { const s = env.surfaceAt(x, z); return s !== null && isFinite(s) && Math.abs(s - y) < 0.9; };
   G.collide = function (player) {
     if (!G.ready || !brain.alive || Math.abs(player.y - G.y) > 2) return;
     const dx = player.x - G.x, dz = player.z - G.z, d = Math.hypot(dx, dz), min = G.radius + 0.45;
     if (d >= min) return;
     const ux = d > 1e-3 ? dx / d : 1, uz = d > 1e-3 ? dz / d : 0;
-    player.x = G.x + ux * min; player.z = G.z + uz * min;
+    const tx = -uz, tz = ux;                                   // sideways, to slide round him
+    const tries = [[ux, uz], [ux * 0.7 + tx * 0.7, uz * 0.7 + tz * 0.7], [ux * 0.7 - tx * 0.7, uz * 0.7 - tz * 0.7], [tx, tz], [-tx, -tz]];
+    for (const [ax, az] of tries) {                            // 1. move the player
+      const nx = G.x + ax * min, nz = G.z + az * min;
+      if (standable(nx, nz, player.y) && standable(nx + ax * 0.3, nz + az * 0.3, player.y)) { player.x = nx; player.z = nz; return; }
+    }
+    for (const [ax, az] of tries) {                            // 2. no room for the player: the demon steps back
+      const nx = player.x - ax * min, nz = player.z - az * min;
+      if (canStand(nx, nz)) { G.x = nx; G.z = nz; G.vx = G.vz = 0; return; }
+    }
   };
   G.reset = function (grace = 0) {
     brain.reset(grace);
