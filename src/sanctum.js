@@ -9,11 +9,12 @@ export const SANCT = { x: SUMMIT.x, y: 800, z: SUMMIT.z, R: 11, H: 8 };
 export const STATUE = { x: SANCT.x, z: SANCT.z - 6.2, solidR: 2.4, touchR: 3.3 };
 const GATE_MODEL = { x: 0, z: 2 };   // on the flat top platform of the temple (model units, walk-grid checked)
 const COS = Math.cos(SUMMIT.yaw), SIN = Math.sin(SUMMIT.yaw);
-const GATE = {
+export const GATE = {
   x: SUMMIT.x + (GATE_MODEL.x * COS + GATE_MODEL.z * SIN) * SUMMIT.scale,
   z: SUMMIT.z + (-GATE_MODEL.x * SIN + GATE_MODEL.z * COS) * SUMMIT.scale,
   y: SUMMIT.h + 2.5
 };
+export const GATE_DIR = { x: SIN, z: COS };   // points away from the gate, towards where the player arrives
 export const GATE_OUT = { x: GATE.x + SIN * 2.8, z: GATE.z + COS * 2.8, face: SUMMIT.yaw };       // where the player stands after leaving
 export const SANCT_IN = { x: SANCT.x, z: SANCT.z + SANCT.R - 3.6, y: SANCT.y };                    // where the player appears inside
 const EXIT = { x: SANCT.x, z: SANCT.z + SANCT.R - 1.0 };
@@ -96,7 +97,7 @@ export function addSanctum(scene) {
   gate.add(arch);
   for (const sx of [-2.7, 2.7]) { const b = brazier(0.95); b.position.set(sx, 0, 0.3); gate.add(b); }
   scene.add(gate);
-  let gateSet = false;
+  let gateSet = false, sealed = false;   // sealed: the demon guardian is alive and the fire gate will not let the player in
 
   // ---------- the sanctum room ----------
   const room = new THREE.Group();
@@ -173,6 +174,7 @@ export function addSanctum(scene) {
   let t = 0, near = false, power = false, boost = 0;
   return {
     setInside(v) { room.visible = v; },
+    setSealed(v) { sealed = v; arch.userData.portal.material.color.setHex(v ? 0xff2020 : 0xff8a2a); },
     gain() { power = true; boost = 1; },       // the statue lights up when its power is taken
     solids,
     update(dt, player, inside) {
@@ -207,7 +209,7 @@ export function addSanctum(scene) {
       // outside: walking through the fire gate
       const dx = player.x - GATE.x, dz = player.z - GATE.z;
       const lx = dx * COS - dz * SIN, lz = dx * SIN + dz * COS;
-      if (Math.abs(lx) < 1.4 && Math.abs(lz) < 0.6 && Math.abs(player.y - GATE.y) < 2.8) return 'enter';
+      if (Math.abs(lx) < 1.4 && Math.abs(lz) < 0.6 && Math.abs(player.y - GATE.y) < 2.8) return sealed ? 'sealed' : 'enter';
       const isNear = Math.hypot(dx, dz) < 9;
       if (isNear && !near) { near = true; return 'near'; }
       if (!isNear && Math.hypot(dx, dz) > 14) near = false;

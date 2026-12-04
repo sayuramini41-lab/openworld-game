@@ -15,6 +15,8 @@ import { addWaterfall, planWaterfall, carvePool, fallTint } from './waterfall.js
 import { addClouds } from './clouds.js';
 import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
+import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
+import { addGuard } from './guard.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -232,6 +234,69 @@ function gainEagle() {
   say('EAGLE POWER!  tap the EAGLE button to transform', 4);
 }
 
+// ---------- Fight: punch / kick, player health, the demon guardian of the fire gate ----------
+// The guardian stands in front of the fire gate (the way into the sanctum with the eagle power) and the gate stays
+// sealed until he is beaten. He only yields to hand-to-hand moves: shots and weapons do nothing to him.
+// PUNCH / KICK + the joystick direction pick one of 8 punches / 8 kicks (see combat.js). Hits that follow each other build a combo.
+const hpFill = document.getElementById('hp-fill'), hurtEl = document.getElementById('hurt'), comboEl = document.getElementById('combo');
+const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill');
+const MAX_HP = 100;
+let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
+const striker = new Striker(), combo = new Combo();
+let guard = null;
+addGuard(scene, { surfaceAt: (x, z) => templeSurface(SITES, x, z), floorAt: (x, z, y) => floorAt(x, z, y) })
+  .then(g => { guard = g; sanctum.setSealed(true); })
+  .catch(e => console.warn('guard model failed', e));   // no guard model -> the gate simply stays open
+
+function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; }
+function hurtPlayer(dmg, fx, fz) {
+  setHp(hp - dmg); invT = 0.8; hpIdleT = 0;
+  hurtEl.style.opacity = 1; setTimeout(() => { hurtEl.style.opacity = 0; }, 120);
+  striker.cancel(); combo.reset();
+  const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+  if (canWalk(groundAt, SITES, player.x, player.z, ux, uz, player.y)) { player.x += ux * 1.2; player.z += uz * 1.2; }   // knocked back
+  if (hp <= 0) defeatedByGuard();
+}
+function defeatedByGuard() {
+  if (fading) return;
+  say('DEFEATED  -  THE GUARDIAN HEALS', 3);
+  teleport(() => {
+    setHp(MAX_HP); invT = 2; striker.cancel(); combo.reset();
+    player.x = GATE_OUT.x; player.z = GATE_OUT.z; player.face = GATE_OUT.face; cam.yaw = GATE_OUT.face + Math.PI;
+    player.y = Math.max(groundAt(player.x, player.z), floorAt(player.x, player.z, player.y + 3)); player.vy = 0;
+    if (guard) guard.reset(3);
+  });
+}
+function onGuardDefeated() {
+  sanctum.setSealed(false);
+  combo.reset();
+  say('DEMON GUARDIAN DEFEATED  -  THE FIRE GATE IS OPEN', 4.5);
+}
+// the blow of a player move lands (called at the move's impact time)
+function resolveStrike(move) {
+  if (!guard || !guard.alive) return;
+  const dx = guard.x - player.x, dz = guard.z - player.z;
+  if (Math.hypot(dx, dz) - guard.radius > move.range || Math.abs(guard.y - player.y) > 2.5) return;   // missed
+  const res = guard.hurt(move.dmg * combo.hit(), move, player.x, player.z);
+  if (!res) return;
+  comboEl.textContent = combo.n >= 2 ? 'COMBO x' + combo.n : move.name;
+  comboEl.style.opacity = 1; comboShow = 1;
+  if (res.killed) onGuardDefeated();
+}
+function tryStrike(kind) {
+  if (fading || inSanctum || eagleForm || !player.onGround) return;
+  if (!striker.start(pickMove(kind, stickDir(input.mx, input.mz)), true)) return;   // true: may cancel into the next move after a hit (combos)
+  swingT = -1;
+  if (guard && guard.ready && guard.alive) {               // turn to the guardian when he is close
+    const dx = guard.x - player.x, dz = guard.z - player.z;
+    if (Math.hypot(dx, dz) < 7) { player.face = Math.atan2(dx, dz); return; }
+  }
+  if (Math.hypot(input.mx, input.mz) > STICK_DEAD) {       // otherwise strike the way the stick points
+    const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
+    player.face = Math.atan2(input.mx * c + input.mz * s, -input.mx * s + input.mz * c);
+  }
+}
+
 // ---------- Touch controls ----------
 const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
@@ -302,6 +367,15 @@ function holdBtn(id, key) {
 }
 holdBtn('btn-jump', 'jump');
 holdBtn('btn-fire', 'fire');
+function strikeBtn(id, kind) {
+  const el = document.getElementById(id);
+  el.addEventListener('touchstart', e => { e.preventDefault(); el.classList.add('on'); tryStrike(kind); }, { passive: false });
+  const up = () => el.classList.remove('on');
+  el.addEventListener('touchend', up);
+  el.addEventListener('touchcancel', up);
+}
+strikeBtn('btn-punch', 'punch');
+strikeBtn('btn-kick', 'kick');
 
 const sprintBtn = document.getElementById('btn-sprint');
 sprintBtn.addEventListener('touchstart', e => {
@@ -536,6 +610,7 @@ let lockT = null;
 function meleeHit(id) {
   const w = id && WEAPONS[id];
   if (!w) return;
+  if (guard && w.melee && guard.inReach(player.x, player.z, w.range)) say('WEAPONS CANNOT HURT THE DEMON  -  USE PUNCH & KICK', 2.2);
   if (deer && w.melee) {
     const hit = deer.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
     if (hit) {
@@ -724,9 +799,9 @@ function tick(now) {
   const vx = mx * cos + mz * sin;
   const vz = -mx * sin + mz * cos;
   const speed = eagleForm ? (input.sprint ? 19 : 13) : (input.sprint ? 14 : 8);
-  const fireOn = input.fire && !eagleForm && !inSanctum && !fading;
+  const fireOn = input.fire && !eagleForm && !inSanctum && !fading && !striker.active;
   if (fading) { mx = 0; mz = 0; }
-  const moving = !fading && Math.hypot(vx, vz) > 0.05;
+  const moving = !fading && !striker.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
 
   if (moving) {
     const step = speed * dt;
@@ -761,7 +836,7 @@ function tick(now) {
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
     else player.onGround = false;
   } else {
-    if (input.jump && player.onGround && !fading) { player.vy = 9; player.onGround = false; }
+    if (input.jump && player.onGround && !fading && !striker.active) { player.vy = 9; player.onGround = false; }
     // stay glued to the ground when walking downhill instead of floating off it
     if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
     player.vy -= 25 * dt;
@@ -790,6 +865,19 @@ function tick(now) {
   }
   if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
   if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
+  combo.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
+  { const sr = striker.update(dt); if (sr.hit) resolveStrike(sr.hit); }
+  if (guard) {
+    guard.collide(player);
+    const g = guard.update(dt, player);
+    if (g.hit && invT <= 0 && !fading && Math.abs(player.y - guard.y) < 2.5) hurtPlayer(g.hit.dmg, guard.x, guard.z);
+    const fight = guard.ready && guard.alive && guard.aggro;
+    if (fight && !guardTipShown) { guardTipShown = true; say('PUNCH / KICK  +  JOYSTICK DIRECTION = 8 DIFFERENT MOVES', 4); }
+    if (fight !== bossShown) { bossShown = fight; bossEl.style.display = fight ? 'block' : 'none'; }
+    if (fight) bossFill.style.width = (guard.hp / guard.maxHp * 100) + '%';
+    if (hp < MAX_HP && hpIdleT > 4 && !fight) setHp(hp + 8 * dt);   // slow recovery when the fight is over
+  } else if (hp < MAX_HP && hpIdleT > 4) setHp(hp + 8 * dt);
+  if (comboShow > 0 && (comboShow -= dt) <= 0) comboEl.style.opacity = 0;
   const got = temples.update(dt, player);
   if (got) pickUp(got);
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -811,6 +899,10 @@ function tick(now) {
       continue;
     }
     if (elephants && elephants.blocks(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z)) b.life = 0;   // elephants stop shots
+    if (guard && guard.blocksShot(b.mesh.position)) {   // the demon shrugs shots off: only punches and kicks hurt him
+      guard.spark(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0.5); b.life = 0;
+      say('THE DEMON SHRUGS OFF SHOTS  -  FIGHT HIM WITH PUNCH & KICK', 2.2);
+    }
     if (SITES.some(s => Math.hypot(b.mesh.position.x - s.x, b.mesh.position.z - s.z) < TEMPLE_BLOCK_R - 1)) b.life = 0;
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
@@ -829,17 +921,20 @@ function tick(now) {
     if (ev === 'enter') enterSanctum();
     else if (ev === 'exit') leaveSanctum();
     else if (ev === 'statue') gainEagle();
-    else if (ev === 'near' && !eaglePower) say('WALK THROUGH THE FIRE GATE', 2.5);
+    else if (ev === 'sealed') say('THE DEMON GUARDIAN SEALS THE FIRE GATE  -  DEFEAT HIM', 2.5);
+    else if (ev === 'near' && !eaglePower) say(guard && guard.alive ? 'A DEMON GUARDS THE FIRE GATE' : 'WALK THROUGH THE FIRE GATE', 2.5);
     else if (ev === 'near') say('THE FIRE GATE  -  EAGLE STATUE INSIDE', 2.2);
     if (eagle) eagle.update(dt, { x: player.x, y: player.y, z: player.z, face: player.face, vy: player.vy, flying: !player.onGround });
   }
   hero.visible = !eagleForm;
   hero.position.set(player.x, player.y, player.z);
-  hero.rotation.y = player.face;
+  let spin = 0;   // spinning back-punch / back-kick: a full turn that ends facing the target when the blow lands
+  if (striker.move && striker.move.spin) { const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
+  hero.rotation.y = player.face + spin;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
   const weaponId = owned[slot];
   const melee = !!weaponId && !!WEAPONS[weaponId].melee;
-  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId };
+  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId, strike: striker.active ? { move: striker.move, p: striker.p, hitP: striker.hitP } : null };
   if (rig) {
     rig.update(dt, anim);
   } else {
@@ -847,9 +942,10 @@ function tick(now) {
     legL.rotation.x = sw; legR.rotation.x = -sw;
     armL.rotation.x = -sw;
     armR.rotation.x = fireOn ? -1.45 : sw;
+    if (striker.active) { const e = Math.sin(Math.PI * striker.p); if (striker.move.kind === 'kick') legR.rotation.x = -1.5 * e; else armR.rotation.x = -1.6 * e; }
   }
 
-  if (heldMesh) holdWeapon(heldMesh, hero, rig, weaponId, swingT);
+  if (heldMesh) { heldMesh.visible = !striker.active; holdWeapon(heldMesh, hero, rig, weaponId, swingT); }
 
   const ce = Math.cos(cam.elev), se = Math.sin(cam.elev);
   const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : 1) * (inSanctum ? 0.8 : 1);

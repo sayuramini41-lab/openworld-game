@@ -71,7 +71,7 @@ export async function loadHero(parent) {
   const aimDir = new THREE.Vector3(), handP = new THREE.Vector3();
 
   function update(dt, s) {
-    // s: { moving, sprint, onGround, fire }
+    // s: { moving, sprint, onGround, fire, swing, strike }
     const target = s.moving && s.onGround ? 1 : 0;
     wWalk += (target - wWalk) * Math.min(1, dt * 10);
 
@@ -142,8 +142,31 @@ export async function loadHero(parent) {
       aimBone(rArm, rFore, aimDir, 0.9);
       aimBone(rFore, rHand, aimDir, 0.9);
     }
+    // hand-to-hand strike (punch / kick): pose the right arm or leg along the move's aim, lean the body into it.
+    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = where the blow lands (see combat.js)
+    if (s.strike && runReady) {
+      const { move, p, hitP } = s.strike;
+      const e = p < hitP ? p / hitP : 1 - (p - hitP) / (1 - hitP);       // 0 -> 1 at the moment of impact -> 0
+      const w = e * e * (3 - 2 * e);
+      parent.updateWorldMatrix(true, false);
+      if (move.kind === 'kick') {
+        const lean = -0.28 * w;                                            // lean back to throw the leg up
+        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.7);
+        aimBone(B.RightUpLeg, B.RightLeg, hd(...move.thigh), 0.95 * w);
+        aimBone(B.RightLeg, B.RightFoot, hd(...move.shin), 0.95 * w);
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.5, -0.2, 0.9), 0.6 * w);    // arms out for balance
+        aimBone(B.LeftForeArm, B.LeftHand, hd(0.6, 0.1, 0.9), 0.6 * w);
+      } else {
+        const lean = 0.25 * w;                                             // shoulder drives into the punch
+        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.7);
+        aimBone(rArm, rFore, hd(...move.aim), 0.95 * w);
+        aimBone(rFore, rHand, hd(...move.aim), 0.95 * w);
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.35, 0.15, 0.7), 0.7 * w);   // the other fist stays up as a guard
+        aimBone(B.LeftForeArm, B.LeftHand, hd(0.3, 0.7, 0.6), 0.7 * w);
+      }
+    }
     if (rHand) {
-      gun.visible = fireW > 0.3 && !s.noGun;
+      gun.visible = fireW > 0.3 && !s.noGun && !s.strike;
       if (gun.visible) {
         rHand.getWorldPosition(handP);
         parent.worldToLocal(handP);
