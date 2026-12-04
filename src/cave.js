@@ -30,27 +30,16 @@ export function addCave(scene, plan, groundAt) {
   const AW = 2.1, AH = 2.5;                                // half width of the mouth, height of the straight part
   const arch = new THREE.Shape();
   arch.moveTo(-AW, 0); arch.lineTo(-AW, AH); arch.absarc(0, AH, AW, Math.PI, 0, true); arch.lineTo(AW, 0); arch.lineTo(-AW, 0);
-  const mouth = new THREE.Mesh(new THREE.ShapeGeometry(arch, 16), new THREE.MeshBasicMaterial({ color: 0x03060a, side: THREE.DoubleSide }));
+  const mouth = new THREE.Mesh(new THREE.ShapeGeometry(arch, 16), new THREE.MeshBasicMaterial({ color: 0x03060a, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
   mouth.position.z = 0.05; door.add(mouth);
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.4), new THREE.MeshBasicMaterial({ color: 0x3ad0c8, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.position.set(0, 1.8, 0.1); door.add(glow);
-  // rocks round the mouth
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const rockMats = [0x3b3c3f, 0x4b4b4e, 0x2f3032, 0x585650].map(c => new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
-  const rr = rng(41);
-  const rock = (x, y, z, s) => {
-    const m = new THREE.Mesh(rockGeo, rockMats[Math.floor(rr() * 4)]);
-    m.position.set(x, y, z); m.scale.set(s * (0.9 + rr() * 0.4), s * (0.8 + rr() * 0.5), s * (0.8 + rr() * 0.4));
-    m.rotation.set(rr() * 3, rr() * 3, rr() * 3); door.add(m);
-  };
-  for (let i = 0; i < 7; i++) { const y = i * 0.42; rock(-AW - 0.35 - rr() * 0.2, y + 0.3, 0.2 + rr() * 0.3, 0.55 + rr() * 0.25); rock(AW + 0.35 + rr() * 0.2, y + 0.3, 0.2 + rr() * 0.3, 0.55 + rr() * 0.25); }
-  for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; rock(Math.cos(a) * (AW + 0.4), AH + Math.sin(a) * (AW + 0.4), 0.15 + rr() * 0.3, 0.55 + rr() * 0.25); }
-  rock(-AW - 1.3, 0.5, 0.6, 0.9); rock(AW + 1.4, 0.45, 0.7, 0.8); rock(-1.2, 0.25, 1.6, 0.45); rock(1.6, 0.22, 1.5, 0.4);
+  // (no rock frame: the entrance stays hidden, only the falling water shows from outside)
   // the water veil in front of the mouth (same look as the waterfall's own layers)
   const veilGeo = new THREE.PlaneGeometry(AW * 2 + 1.6, AH + AW + 1.2, 1, 1);
   const veilDefs = [
-    { seed: 21, speed: 1.4, color: 0xdceaf8, opacity: 0.6, tex: { base: 'rgba(170,205,236,0.55)', streaks: 70, bright: 0.85 } },
-    { seed: 23, speed: 2.8, color: 0xffffff, opacity: 0.4, tex: { base: null, streaks: 80, bright: 1 } },
+    { seed: 21, speed: 1.4, color: 0xdceaf8, opacity: 0.9, tex: { base: 'rgba(170,205,236,0.55)', streaks: 70, bright: 0.85 } },
+    { seed: 23, speed: 2.8, color: 0xffffff, opacity: 0.6, tex: { base: null, streaks: 80, bright: 1 } },
   ];
   const veil = veilDefs.map((L, i) => {
     const tex = streakTexture(L.seed * 1311, L.tex);
@@ -137,6 +126,7 @@ export function addCave(scene, plan, groundAt) {
       for (const v of veil) v.tex.offset.y -= dt * v.speed;
       const dn = Math.hypot(player.x - door.position.x, player.z - door.position.z);
       door.visible = dn < 260;
+      mouth.material.opacity = Math.max(0, Math.min(1, (7 - dn) / 3));   // the dark opening only shows up when you are right at the water
       if (inside) {
         crystals.forEach(c => { c.m.material.opacity = 0.7 + 0.25 * Math.sin(t * 1.6 + c.ph); });
         ripple.scale.setScalar(0.4 + ((t * 0.35) % 1) * (POOL.r - 0.6)); ripple.material.opacity = 0.4 * (1 - (t * 0.35) % 1);
