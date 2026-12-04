@@ -1,4 +1,5 @@
 # 3D model credits (CC BY 4.0, simplified for mobile)
 - "Chinese pagoda" by SibeYu - https://sketchfab.com/3d-models/chinese-pagoda-9368be07f47949e2b6eaa962ea9c58ad
 - "Katana" by Andriy Shekh - https://sketchfab.com/3d-models/katana-4e59ad43ecdd45359fb786935ff624b8
+- "Cloud" by RandyGF - https://sketchfab.com/3d-models/cloud-3a76eb255e3c4c0199bbfedb2b54342f
 License: http://creativecommons.org/licenses/by/4.0/
