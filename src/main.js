@@ -205,6 +205,8 @@ let elephants = null;
 const sp = findSpawn();
 const player = { x: sp.x, y: Math.max(groundAt(sp.x, sp.z), -1), z: sp.z, face: 0, vy: 0, onGround: true };
 const cam = { yaw: 0, elev: 0.35, dist: 5.5 };
+// elev: ELEV_MIN = looking almost straight up at the sky, ELEV_MAX = looking almost straight down on the player
+const ELEV_MIN = -1.4, ELEV_MAX = 1.45, ELEV_LOW = 0.05;   // below ELEV_LOW the camera stays put and tilts upwards
 const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
 
 // ---------- Temple sanctum + eagle power ----------
@@ -436,7 +438,7 @@ addEventListener('touchmove', e => {
     } else if (t.identifier === lookId) {
       cam.yaw -= (t.clientX - lookX) * 0.005;
       cam.elev += (t.clientY - lookY) * 0.004;
-      cam.elev = Math.max(0.05, Math.min(1.1, cam.elev));
+      cam.elev = Math.max(ELEV_MIN, Math.min(ELEV_MAX, cam.elev));
       lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -1221,7 +1223,7 @@ function tick(now) {
 
   if (heldMesh) { heldMesh.visible = !striker.active; holdWeapon(heldMesh, hero, rig, weaponId, swingT); }
 
-  const ce = Math.cos(cam.elev), se = Math.sin(cam.elev);
+  const orbit = Math.max(ELEV_LOW, cam.elev), ce = Math.cos(orbit), se = Math.sin(orbit);
   const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : 1) * (inSanctum ? 0.8 : 1);
   const cx = player.x + sin * camD * ce;
   const cz = player.z + cos * camD * ce;
@@ -1242,6 +1244,7 @@ function tick(now) {
     camera.position.y = Math.max(curRoom.y + 0.6, Math.min(curRoom.y + curRoom.H - 0.6, camera.position.y));
   }
   camera.lookAt(player.x, player.y + eyeH, player.z);
+  if (cam.elev < ELEV_LOW) camera.rotateX(ELEV_LOW - cam.elev);   // look up
 
   if (lockEl) {
     if (lockT) {
