@@ -133,7 +133,7 @@ useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model fail
 addPineClumps(scene, 10, SITES).catch(e => console.warn('pine model failed', e));
 // real mango/jasmine tree replaces the cone trees near the player (LOD)
 let treeLOD = null;
-useRealTrees(scene, T.pine, pineMeshes).then(fn => { treeLOD = fn; treeLOD(player.x, player.z, true); }).catch(e => console.warn('tree model failed', e));
+useRealTrees(scene, T.pine, pineMeshes).then(fn => { fn.warm(renderer, camera, () => { treeLOD = fn; treeLOD(player.x, player.z, true); }); }).catch(e => console.warn('tree model failed', e));
 inst(T.cactus, [
   { geo: new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6).translate(0, 1.6, 0), perInstance: true },
   { geo: new THREE.CylinderGeometry(0.18, 0.2, 1.4, 5).translate(0.65, 2.0, 0), perInstance: true },

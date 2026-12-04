@@ -93,7 +93,7 @@ const treeMat = m => new THREE.MeshLambertMaterial({
 });
 
 export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
-  const NEAR = opts.near ?? 95, HEIGHT = opts.height ?? 4.2, MAXN = opts.max ?? 260;
+  const NEAR = opts.near ?? 120, HEIGHT = opts.height ?? 4.2, MAXN = opts.max ?? 300;
   const root = await load('mango_tree.glb');
   root.updateMatrixWorld(true);
   const ps = [];
@@ -119,7 +119,7 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
   let lx = 1e9, lz = 1e9;
 
   function update(px, pz, force = false) {
-    if (!force && Math.hypot(px - lx, pz - lz) < 6) return;
+    if (!force && Math.hypot(px - lx, pz - lz) < 3) return;
     lx = px; lz = pz;
     // pick the nearest trees (up to MAXN)
     const near = [];
@@ -160,6 +160,20 @@ export async function useRealTrees(scene, list, coneMeshes, opts = {}) {
     }
     coneMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
   }
+
+
+  // Warm-up: the first time a real tree is drawn the phone has to compile the shader, upload the textures and the
+  // mesh buffers, which froze the screen for a moment right when the player walked up to a tree. Do all of that once,
+  // up front (while the home screen is showing), by drawing one invisible instance, then switch to the real LOD.
+  update.warm = (renderer, camera, done) => {
+    real.forEach(im => { im.setMatrixAt(0, ZERO); im.count = 1; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
+    fallIM.forEach(im => { im.setMatrixAt(0, ZERO); im.count = 1; im.instanceMatrix.needsUpdate = true; });
+    ps.forEach(p => { if (p.mat.map) renderer.initTexture(p.mat.map); });
+    renderer.compile(scene, camera);
+    let n = 0;
+    const step = () => { if (++n < 3) requestAnimationFrame(step); else { fallIM.forEach(im => { im.count = 0; }); done && done(); } };
+    requestAnimationFrame(step);
+  };
 
   // chop a tree: it topples away from (fx, fz) (unit vector, the way the blade is swinging)
   update.fell = (t, fx, fz) => {
