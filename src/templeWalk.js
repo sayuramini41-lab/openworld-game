@@ -1,6 +1,7 @@
 // Walkable surface of the pagoda model, baked from public/models/pagoda.glb (96 x 96 cells).
 // Pure JS (no three.js). Lets the player climb the stairs, walk round the courtyard and be stopped by
 // the railing and the central tower. Constants below must match temples.js.
+import { summitSurface } from './summit.js';
 const SCALE = 0.7, COURT_Y = -0.8, CX = 0.2, CZ = 0.4;
 const CELL = 0.25, R = 12, N = 96;       // model units: cell size, half extent, cells per side
 const REACH = R * SCALE + 3;             // world distance from a temple centre in which the grid is checked
@@ -125,5 +126,5 @@ export function templeSurface(sites, x, z) {
     if (c === 255) return BLOCKED;
     return s.h + 0.03 + ((c * 0.02 - 1.0) - COURT_Y) * SCALE;
   }
-  return null;
+  return summitSurface(x, z);   // the Monkey Temple on the highest peak
 }

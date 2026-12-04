@@ -1,0 +1,22 @@
+<!doctype html><body><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/examples/jsm/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+const g = await new GLTFLoader().loadAsync('/public/models/monkey_temple.glb');
+const root = g.scene; root.updateMatrixWorld(true);
+const meshes=[]; root.traverse(o=>{ if(o.isMesh && o.material.name!=='Leavs_01'){ o.material=o.material.clone(); o.material.side=THREE.DoubleSide; meshes.push(o);} });
+const box = new THREE.Box3().setFromObject(root);
+window.info = { min: box.min.toArray(), max: box.max.toArray(), meshes: meshes.map(m=>m.material.name) };
+window.cast = (x0,z0,x1,z1,cell)=>{
+  const rc = new THREE.Raycaster(); const out=[]; const dir=new THREE.Vector3(0,-1,0); const nm=new THREE.Vector3();
+  for(let z=z0;z<z1;z+=cell) for(let x=x0;x<x1;x+=cell){
+    rc.set(new THREE.Vector3(x+cell/2, 300, z+cell/2), dir);
+    const hits = rc.intersectObjects(meshes,false);
+    const col=[];
+    for(const h of hits){ nm.copy(h.face.normal).transformDirection(h.object.matrixWorld); col.push([+h.point.y.toFixed(2), nm.y>0?1:0]); }
+    out.push(col);
+  }
+  return out;
+};
+window.ready=true;
+</script>

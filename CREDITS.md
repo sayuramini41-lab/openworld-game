@@ -3,3 +3,4 @@
 - "Katana" by Andriy Shekh - https://sketchfab.com/3d-models/katana-4e59ad43ecdd45359fb786935ff624b8
 - "Cloud" by RandyGF - https://sketchfab.com/3d-models/cloud-3a76eb255e3c4c0199bbfedb2b54342f
 License: http://creativecommons.org/licenses/by/4.0/
+- "Monkey Temple" (summit of Frostpeak) - TODO: add the original author, source link and licence of monkey_temple.glb here. Simplified for mobile (25 MB -> 2.7 MB, outline mesh removed, textures 512 px).

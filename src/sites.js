@@ -1,6 +1,7 @@
 // Pure JS (no three.js): temple locations, ground flattening and the walking rule.
 import { WORLD, HALF, REGIONS, sample, findSpawn } from './world.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
+import { SUMMIT, SUMMIT_FLAT_R, SUMMIT_BLEND_R } from './summit.js';
 
 export const FLAT_R = 17, BLEND_R = 28;   // flat pad under a temple, then blend into the terrain
 export const TEMPLE_BLOCK_R = 6.2;        // the temple itself is solid
@@ -71,6 +72,14 @@ export function flatten(sites, x, z, y) {
     let t = Math.min(1, (BLEND_R - d) / (BLEND_R - FLAT_R));
     t = t * t * (3 - 2 * t);
     y += (s.h - y) * t;
+  }
+  {   // the Monkey Temple on the highest peak: a big flat pad on the summit
+    const d = Math.hypot(x - SUMMIT.x, z - SUMMIT.z);
+    if (d < SUMMIT_BLEND_R) {
+      let t = Math.min(1, (SUMMIT_BLEND_R - d) / (SUMMIT_BLEND_R - SUMMIT_FLAT_R));
+      t = t * t * (3 - 2 * t);
+      y += (SUMMIT.h - y) * t;
+    }
   }
   return y;
 }

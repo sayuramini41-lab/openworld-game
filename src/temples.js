@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WEAPONS, makeWeapon } from './weapons.js';
+import { SUMMIT, SUMMIT_PLATEAU, setSummitWalk } from './summit.js';
 
 const SCALE = 0.7;
 const COURT_Y = -0.8, CX = 0.2, CZ = 0.4; // courtyard height and tower centre inside the model
-const PEDESTAL_DIST = 9, PICK_R = 2.2, DRAW_DIST = 330;
+const PEDESTAL_DIST = 9, PICK_R = 2.2, DRAW_DIST = 330, SUMMIT_DRAW_DIST = 480;
 
 export function addTemples(scene, sites) {
   const temples = [];
@@ -46,12 +47,32 @@ export function addTemples(scene, sites) {
     }
   }).catch(e => console.warn('temple model failed', e));
 
+  // the Monkey Temple on the highest peak (the model is 40k triangles, so it is only drawn when near)
+  let summit = null;
+  fetch('./models/monkey_walk.bin').then(r => r.arrayBuffer()).then(b => setSummitWalk(new Uint8Array(b)))
+    .catch(e => console.warn('monkey temple walk grid failed', e));
+  new GLTFLoader().loadAsync('./models/monkey_temple.glb').then(gltf => {
+    const model = gltf.scene;
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      o.material = new THREE.MeshLambertMaterial({ map: m.map, color: m.color, side: THREE.DoubleSide, emissive: 0x333333, emissiveMap: m.map });
+    });
+    summit = new THREE.Group();
+    summit.add(model);
+    summit.scale.setScalar(SUMMIT.scale);
+    summit.rotation.y = SUMMIT.yaw;
+    summit.position.set(SUMMIT.x, SUMMIT.h - SUMMIT_PLATEAU * SUMMIT.scale - 0.1, SUMMIT.z);   // the dome top sits on the pad
+    scene.add(summit);
+  }).catch(e => console.warn('monkey temple model failed', e));
+
   let spin = 0;
   return {
     // returns the id of a weapon the player has just picked up, or null
     update(dt, player) {
       spin += dt;
       for (const t of temples) t.visible = Math.hypot(t.position.x - player.x, t.position.z - player.z) < DRAW_DIST;
+      if (summit) summit.visible = Math.hypot(SUMMIT.x - player.x, SUMMIT.z - player.z) < SUMMIT_DRAW_DIST;
       let got = null;
       for (const p of pickups) {
         if (p.taken) continue;

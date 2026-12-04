@@ -3,3 +3,6 @@ dist
 android/app/build
 android/build
 android/.gradle
+
+scripts/monkey-walk/cols.json
+scripts/monkey-walk/monkey_temple_opt.glb

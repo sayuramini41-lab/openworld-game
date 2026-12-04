@@ -6,6 +6,7 @@ import { loadHero } from './character.js';
 import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
+import { SUMMIT, SUMMIT_BLEND_R } from './summit.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
@@ -85,7 +86,7 @@ const wf = addWaterfall(scene, groundAt, WF_PLAN);   // the waterfall (Heartland
 const T = scatter();
 // sit every tree / rock exactly on the rendered ground
 // no trees or rocks growing through a temple
-for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6) && !wf.near(t.x, t.z, 4));
+for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6) && Math.hypot(t.x - SUMMIT.x, t.z - SUMMIT.z) > SUMMIT_BLEND_R && !wf.near(t.x, t.z, 4));
 for (const k in T) T[k].forEach(t => { t.y = groundAt(t.x, t.z); });
 const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
 
@@ -550,8 +551,8 @@ function drawMinimap() {
   mm.drawImage(mapImg, -(player.x + HALF) * k, -(player.z + HALF) * k, s, s);
   mm.restore();
   // temples
-  mm.fillStyle = '#ffd84a';
-  for (const p of SITES) {
+  for (const p of [...SITES, SUMMIT]) {
+    mm.fillStyle = p === SUMMIT ? '#ff7ad9' : '#ffd84a';
     const dx = (p.x - player.x) * k, dz = (p.z - player.z) * k;
     const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
@@ -589,6 +590,14 @@ bigBase.width = bigBase.height = BM;
   for (const s of SITES) {
     const x = (s.x + HALF) / WORLD * BM, y = (s.z + HALF) / WORLD * BM;
     c.lineWidth = 2; c.fillRect(x - 6, y + 6, 12, 12); c.strokeRect(x - 6, y + 6, 12, 12);
+  }
+  {   // Monkey Temple on the highest peak
+    const x = (SUMMIT.x + HALF) / WORLD * BM, y = (SUMMIT.z + HALF) / WORLD * BM;
+    c.fillStyle = '#ff7ad9'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.fillRect(x - 7, y - 7, 14, 14); c.strokeRect(x - 7, y - 7, 14, 14);
+    c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
+    c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(SUMMIT.name, x, y - 12);
+    c.fillStyle = '#fff'; c.fillText(SUMMIT.name, x, y - 12);
   }
   {   // waterfall marker
     const x = (wf.base.x + HALF) / WORLD * BM, y = (wf.base.z + HALF) / WORLD * BM;
