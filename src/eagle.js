@@ -3,11 +3,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export const EAGLE_LEN = 1.05;                         // body length in world units (the hero is ~1.8 tall): the eagle is small
-const CENTER = [-34.0, 158.2, -11.1], BODY = 89;       // bind-pose centre and body length of the model
-// model axes -> game axes: the eagle's wings run along model z, its head points to model +y and its back to model +x.
-// If the eagle ever flies backwards or sideways, change this matrix (rows = game X, Y, Z in terms of model x, y, z).
-const ORIENT = new THREE.Matrix4().set(0, 0, 1, 0,   1, 0, 0, 0,   0, 1, 0, 0,   0, 0, 0, 1);
+export const EAGLE_LEN = 1.5;                          // head-to-tail length in world units (the hero is ~1.8 tall): the eagle is small
+const CENTER = [-34.0, 158.2, -11.1], BODY = 190;      // bind-pose centre and head-to-tail length (model z axis) of the model
+// model axes -> game axes: the eagle's head points to model +z, its back to model +x and its wings run along model y
+// (checked on a phone: with the old guess the eagle flew sideways). If the eagle ever flies backwards or sideways again,
+// change this matrix (rows = game X, Y, Z in terms of model x, y, z).
+const ORIENT = new THREE.Matrix4().set(0, -1, 0, 0,   1, 0, 0, 0,   0, 0, 1, 0,   0, 0, 0, 1);
 
 const puffGeo = new THREE.IcosahedronGeometry(0.16, 0);
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
