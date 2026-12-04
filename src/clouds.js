@@ -42,7 +42,7 @@ export function addClouds(scene, count = 26) {
     const mat = new THREE.SpriteMaterial({
       map: textures[i % textures.length], transparent: true, depthWrite: false, fog: false, opacity: 0.9,
     });
-    const size = 28 + r() * 40;
+    const size = 14 + r() * 20;   // smaller clouds (was 28-68)
     const puffs = 5 + Math.floor(r() * 5);
     for (let k = 0; k < puffs; k++) {
       const sp = new THREE.Sprite(mat);
