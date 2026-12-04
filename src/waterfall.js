@@ -12,7 +12,7 @@ const W_TOP = 7, W_BOT = 15;    // stream width in metres, at the top and at the
 function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
 // Water texture: u across the stream (soft transparent edges), v along it (tiles).
-function streakTexture(seed, { base, streaks, bright }) {
+export function streakTexture(seed, { base, streaks, bright }) {
   const W = 128, H = 512;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');

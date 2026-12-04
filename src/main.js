@@ -15,6 +15,7 @@ import { addWaterfall, planWaterfall, carvePool, fallTint } from './waterfall.js
 import { addClouds } from './clouds.js';
 import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
+import { addCave, CAVE, CAVE_IN } from './cave.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -188,6 +189,8 @@ const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
 // ---------- Temple sanctum + eagle power ----------
 let inSanctum = false, eaglePower = false, eagleForm = false, fading = false, eagle = null;
 const sanctum = addSanctum(scene);
+const cave = addCave(scene, WF_PLAN, groundAt);   // hidden cave behind the waterfall
+let curRoom = SANCT;                              // the indoor room the player is in: SANCT or CAVE
 loadEagle(scene).then(e => { eagle = e; }).catch(e => console.warn('eagle model failed', e));
 const fadeEl = document.getElementById('fade'), eagleBtn = document.getElementById('btn-eagle');
 const bagPowers = document.getElementById('bag-powers');
@@ -225,6 +228,32 @@ function leaveSanctum() {
     player.y = Math.max(groundAt(player.x, player.z), floorAt(player.x, player.z, player.y + 3)); player.vy = 0;
     hemi.color.set(0xffffff); hemi.groundColor.set(0x446644); hemi.intensity = 1.1; sun.intensity = 1.2;
   });
+}
+function enterCave() {
+  teleport(() => {
+    if (eagleForm) setEagle(false);
+    inSanctum = true; curRoom = CAVE; cave.setInside(true);
+    player.x = CAVE_IN.x; player.z = CAVE_IN.z; player.y = CAVE_IN.y; player.vy = 0; player.face = Math.PI; cam.yaw = 0; cam.elev = 0.3;
+    hemi.color.set(0x8fd8e8); hemi.groundColor.set(0x1c3a46); hemi.intensity = 2.0; sun.intensity = 0.15;
+    setHp(MAX_HP);
+    say('THE HIDDEN CAVE  -  YOU REST HERE', 2.8);
+  });
+}
+function leaveCave() {
+  teleport(() => {
+    inSanctum = false; curRoom = SANCT; cave.setInside(false);
+    const o = cave.outside;
+    player.x = o.x; player.z = o.z; player.face = o.face; cam.yaw = o.face + Math.PI;
+    player.y = Math.max(groundAt(o.x, o.z), cave.floorY); player.vy = 0;
+    hemi.color.set(0xffffff); hemi.groundColor.set(0x446644); hemi.intensity = 1.1; sun.intensity = 1.2;
+  });
+}
+let cavePrizeTaken = false;
+function openCaveChest() {
+  if (cavePrizeTaken) return;
+  cavePrizeTaken = true;
+  stone += 8; stoneEl.textContent = 'STONE: ' + stone; bagPulse();
+  say('TREASURE FOUND!  +8 STONE', 3.2);
 }
 function gainEagle() {
   eaglePower = true; sanctum.gain();
@@ -861,15 +890,15 @@ function tick(now) {
   player.x = Math.max(-lim, Math.min(lim, player.x));
   player.z = Math.max(-lim, Math.min(lim, player.z));
   if (inSanctum) {   // round room: stay inside the walls, walk round the statue and braziers
-    const rx = player.x - SANCT.x, rz = player.z - SANCT.z, rr = Math.hypot(rx, rz), RL = SANCT.R - 1.0;
-    if (rr > RL) { player.x = SANCT.x + rx / rr * RL; player.z = SANCT.z + rz / rr * RL; }
-    for (const s of sanctum.solids) {
+    const rx = player.x - curRoom.x, rz = player.z - curRoom.z, rr = Math.hypot(rx, rz), RL = curRoom.R - 1.0;
+    if (rr > RL) { player.x = curRoom.x + rx / rr * RL; player.z = curRoom.z + rz / rr * RL; }
+    for (const s of (curRoom === CAVE ? cave.solids : sanctum.solids)) {
       const sx = player.x - s.x, sz = player.z - s.z, sd = Math.hypot(sx, sz), need = s.r + 0.4;
       if (sd < need) { const k = need / (sd || 1e-3); player.x = s.x + (sd ? sx * k : need); player.z = s.z + (sd ? sz * k : 0); }
     }
   }
 
-  const ground = inSanctum ? SANCT.y : Math.max(floorAt(player.x, player.z, player.y), -1.2);
+  const ground = inSanctum ? curRoom.y : Math.max(floorAt(player.x, player.z, player.y), -1.2);
   if (eagleForm) {
     // eagle: hold JUMP to climb, let go to glide down; it lands when it touches the ground
     const want = input.jump ? 7 : (player.y > ground + 0.05 ? -3.2 : 0);
@@ -886,7 +915,7 @@ function tick(now) {
     player.y += player.vy * dt;
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
     else player.onGround = false;
-    if (inSanctum && player.y > SANCT.y + SANCT.H - 2.4) { player.y = SANCT.y + SANCT.H - 2.4; player.vy = Math.min(0, player.vy); }
+    if (inSanctum && player.y > curRoom.y + curRoom.H - 2.4) { player.y = curRoom.y + curRoom.H - 2.4; player.vy = Math.min(0, player.vy); }
   }
 
   let aimX = -sin, aimZ = -cos;
@@ -961,7 +990,12 @@ function tick(now) {
   clouds.update(dt, player.x, player.z);
   updateMeat(dt);
   {
-    const ev = fading ? null : sanctum.update(dt, player, inSanctum);
+    const cv = fading ? null : cave.update(dt, player, inSanctum && curRoom === CAVE);
+    if (cv === 'enter') enterCave();
+    else if (cv === 'exit') leaveCave();
+    else if (cv === 'chest') openCaveChest();
+    else if (cv === 'near') say('SOMETHING IS HIDDEN BEHIND THE WATER...', 2.6);
+    const ev = fading || curRoom === CAVE ? null : sanctum.update(dt, player, inSanctum);
     if (ev === 'enter') enterSanctum();
     else if (ev === 'exit') leaveSanctum();
     else if (ev === 'statue') gainEagle();
@@ -1006,9 +1040,9 @@ function tick(now) {
   }
   camera.position.set(player.x + (cx - player.x) * k, hy + (cy - hy) * k, player.z + (cz - player.z) * k);
   if (inSanctum) {   // keep the camera inside the round room
-    const ox = camera.position.x - SANCT.x, oz = camera.position.z - SANCT.z, od = Math.hypot(ox, oz), OL = SANCT.R - 0.8;
-    if (od > OL) { camera.position.x = SANCT.x + ox / od * OL; camera.position.z = SANCT.z + oz / od * OL; }
-    camera.position.y = Math.max(SANCT.y + 0.6, Math.min(SANCT.y + SANCT.H - 0.6, camera.position.y));
+    const ox = camera.position.x - curRoom.x, oz = camera.position.z - curRoom.z, od = Math.hypot(ox, oz), OL = curRoom.R - 0.8;
+    if (od > OL) { camera.position.x = curRoom.x + ox / od * OL; camera.position.z = curRoom.z + oz / od * OL; }
+    camera.position.y = Math.max(curRoom.y + 0.6, Math.min(curRoom.y + curRoom.H - 0.6, camera.position.y));
   }
   camera.lookAt(player.x, player.y + eyeH, player.z);
 
