@@ -142,29 +142,55 @@ export async function loadHero(parent) {
       aimBone(rArm, rFore, aimDir, 0.9);
       aimBone(rFore, rHand, aimDir, 0.9);
     }
-    // hand-to-hand strike (punch / kick): pose the right arm or leg along the move's aim, lean the body into it.
-    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = where the blow lands (see combat.js)
+    // Distinct procedural kick poses for the Mixamo rig. Each move aims the hip and knee
+    // in a different direction instead of reusing one generic leg extension.
+    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = impact point.
     if (s.strike && runReady) {
       const { move, p, hitP } = s.strike;
-      const e = p < hitP ? p / hitP : 1 - (p - hitP) / (1 - hitP);       // 0 -> 1 at the moment of impact -> 0
+      const e = p < hitP ? p / hitP : 1 - (p - hitP) / (1 - hitP);
       const w = e * e * (3 - 2 * e);
       parent.updateWorldMatrix(true, false);
       if (move.kind === 'kick') {
-        const lean = -0.28 * w;                                            // lean back to throw the leg up
-        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.7);
-        aimBone(B.RightUpLeg, B.RightLeg, hd(...move.thigh), 0.95 * w);
-        aimBone(B.RightLeg, B.RightFoot, hd(...move.shin), 0.95 * w);
-        aimBone(B.LeftArm, B.LeftForeArm, hd(0.5, -0.2, 0.9), 0.6 * w);    // arms out for balance
-        aimBone(B.LeftForeArm, B.LeftHand, hd(0.6, 0.1, 0.9), 0.6 * w);
+        const poses = {
+          'kick-front':    { leg: 'Right', thigh: [0, 0.18, 1],   shin: [0, -0.12, 1], lean: -0.10, arm: [0.55, -0.15, 0.82] },
+          'kick-back':     { leg: 'Left',  thigh: [0, 0.05, -1],  shin: [0, 0.05, -1], lean: 0.12, arm: [0.75, 0.05, 0.65] },
+          'kick-up':       { leg: 'Right', thigh: [0, 1, 0.12],   shin: [0, 0.92, 0.30], lean: -0.34, arm: [0.62, 0.1, 0.65] },
+          'kick-down':     { leg: 'Right', thigh: [0, -0.18, 1],  shin: [0, -0.72, 0.68], lean: 0.18, arm: [0.72, -0.12, 0.62] },
+          'kick-neutral':  { leg: 'Right', thigh: [0, 0.42, 0.90],shin: [0, 0.18, 1], lean: -0.16, arm: [0.55, -0.18, 0.82] },
+          'kick-upfwd':    { leg: 'Right', thigh: [0, 0.92, 0.42],shin: [0, 0.98, 0.20], lean: -0.40, arm: [0.68, 0.18, 0.62] },
+          'kick-upback':   { leg: 'Left',  thigh: [-0.72, 0.62, 0.48],shin: [-0.90, 0.30, 0.35], lean: -0.24, arm: [0.8, 0.18, 0.45] },
+          'kick-downfwd':  { leg: 'Left',  thigh: [-0.90, -0.12, 0.42],shin: [-1, -0.20, 0.08], lean: 0.10, arm: [0.82, -0.12, 0.52] }
+        };
+        const pose = poses[move.id] || { leg: 'Right', thigh: move.thigh || [0, 0.4, 1], shin: move.shin || [0, 0.2, 1], lean: -0.2, arm: [0.6, 0, 0.7] };
+        const upper = B[pose.leg + 'UpLeg'], lower = B[pose.leg + 'Leg'], foot = B[pose.leg + 'Foot'];
+        const supportSide = pose.leg === 'Right' ? 'Left' : 'Right';
+        const supportArm = B[supportSide + 'Arm'], supportFore = B[supportSide + 'ForeArm'], supportHand = B[supportSide + 'Hand'];
+        const lean = pose.lean * w;
+        aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.72 * w);
+        if (upper && lower && foot) {
+          aimBone(upper, lower, hd(...pose.thigh), 0.98 * w);
+          aimBone(lower, foot, hd(...pose.shin), 0.98 * w);
+        }
+        // The opposite leg stays planted; the arms counterbalance the kicking motion.
+        if (supportArm && supportFore && supportHand) {
+          aimBone(supportArm, supportFore, hd(...pose.arm), 0.68 * w);
+          aimBone(supportFore, supportHand, hd(0.55, 0.12, 0.72), 0.58 * w);
+        }
+        // Jump kicks lift the whole rig slightly during the attack arc.
+        const jump = (move.id === 'kick-upback' || move.id === 'kick-upfwd') ? Math.sin(Math.PI * p) * 0.16 : 0;
+        model.position.y = bob + jump;
       } else {
-        const lean = 0.25 * w;                                             // shoulder drives into the punch
+        const lean = 0.25 * w;
         aimBone(B.Spine, B.Spine1, hd(0, Math.cos(lean), Math.sin(lean)), 0.7);
         aimBone(rArm, rFore, hd(...move.aim), 0.95 * w);
         aimBone(rFore, rHand, hd(...move.aim), 0.95 * w);
-        aimBone(B.LeftArm, B.LeftForeArm, hd(0.35, 0.15, 0.7), 0.7 * w);   // the other fist stays up as a guard
+        aimBone(B.LeftArm, B.LeftForeArm, hd(0.35, 0.15, 0.7), 0.7 * w);
         aimBone(B.LeftForeArm, B.LeftHand, hd(0.3, 0.7, 0.6), 0.7 * w);
       }
+    } else {
+      model.position.y = bob;
     }
+
     if (rHand) {
       gun.visible = fireW > 0.3 && !s.noGun && !s.strike;
       if (gun.visible) {
