@@ -316,7 +316,7 @@ function tryStrike(kind) {
 // ---------- Touch controls ----------
 const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
-const JOY_R = 55;
+const JOY_R = 62;
 let joyId = null, joyCx = 0, joyCy = 0;
 let lookId = null, lookX = 0, lookY = 0;
 

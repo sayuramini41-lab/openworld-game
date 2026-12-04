@@ -15,23 +15,31 @@
     #hud { position: fixed; top: calc(34px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); color: #fff; font: 12px sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
     #banner { position: fixed; top: 16%; left: 0; right: 0; text-align: center; color: #fff; font: bold 26px Georgia, serif; letter-spacing: 3px; text-shadow: 0 0 8px #000, 0 0 3px #000; opacity: 0; transition: opacity .7s; pointer-events: none; }
 
-    #joy-base { position: fixed; left: calc(28px + env(safe-area-inset-left)); bottom: calc(40px + env(safe-area-inset-bottom)); width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.15); border: 2px solid rgba(255,255,255,.45); pointer-events: none; }
-    #joy-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(40,120,255,.85); border: 2px solid #fff; }
+    #joy-base { position: fixed; left: calc(28px + env(safe-area-inset-left)); bottom: calc(36px + env(safe-area-inset-bottom)); width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, rgba(70,74,84,.55) 0%, rgba(40,44,54,.6) 100%); border: 3px solid rgba(235,238,245,.7); box-shadow: 0 0 10px rgba(0,0,0,.55), inset 0 0 16px rgba(0,0,0,.45); pointer-events: none; }
+    #joy-base i { position: absolute; width: 0; height: 0; border: 8px solid transparent; opacity: .75; }
+    #joy-base .au { left: 50%; top: 6px; margin-left: -8px; border-bottom: 11px solid #e8ebf2; border-top-width: 0; }
+    #joy-base .ad { left: 50%; bottom: 6px; margin-left: -8px; border-top: 11px solid #e8ebf2; border-bottom-width: 0; }
+    #joy-base .al { top: 50%; left: 6px; margin-top: -8px; border-right: 11px solid #e8ebf2; border-left-width: 0; }
+    #joy-base .ar { top: 50%; right: 6px; margin-top: -8px; border-left: 11px solid #e8ebf2; border-right-width: 0; }
+    #joy-knob { position: absolute; left: 50%; top: 50%; width: 66px; height: 66px; margin: -33px 0 0 -33px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #7fb8ff 0%, #2f86ff 55%, #1a5fe0 100%); border: 3px solid #e4efff; box-shadow: 0 0 10px rgba(30,120,255,.8), 0 3px 6px rgba(0,0,0,.5); }
 
-    .btn { position: fixed; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); color: #fff; font: bold 13px sans-serif; display: flex; align-items: center; justify-content: center; touch-action: none; text-shadow: 0 0 3px #000; }
-    #btn-jump { width: 92px; height: 92px; right: calc(22px + env(safe-area-inset-right)); bottom: calc(36px + env(safe-area-inset-bottom)); background: rgba(240,190,20,.85); color: #222; text-shadow: none; font-size: 15px; }
-    #btn-fire { width: 74px; height: 74px; right: calc(132px + env(safe-area-inset-right)); bottom: calc(70px + env(safe-area-inset-bottom)); background: rgba(220,50,50,.8); }
-    #btn-sprint { width: 62px; height: 62px; right: calc(46px + env(safe-area-inset-right)); bottom: calc(142px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.22); }
-    .btn.on { filter: brightness(1.5); transform: scale(.94); }
-    #btn-punch { width: 68px; height: 68px; right: calc(214px + env(safe-area-inset-right)); bottom: calc(114px + env(safe-area-inset-bottom)); background: rgba(235,120,30,.85); font-size: 12px; }
-    #btn-kick { width: 68px; height: 68px; right: calc(214px + env(safe-area-inset-right)); bottom: calc(38px + env(safe-area-inset-bottom)); background: rgba(90,110,235,.85); font-size: 12px; }
+    /* action buttons: dark glass disc, bright coloured ring + glow, icon on top of the label */
+    .btn { --c: #fff; position: fixed; box-sizing: border-box; border-radius: 50%; border: 4px solid var(--c); background: radial-gradient(circle at 50% 35%, rgba(70,76,92,.82), rgba(26,30,40,.88)); color: #fff; font: bold 13px sans-serif; letter-spacing: .5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; touch-action: none; text-shadow: 0 1px 3px #000; box-shadow: 0 0 12px var(--c), inset 0 0 10px rgba(0,0,0,.55); }
+    .btn svg { width: 46%; height: 46%; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #000); }
+    .btn svg .f { fill: #fff; stroke: none; }
+    #btn-jump { --c: #f2b824; width: 90px; height: 90px; right: calc(22px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom)); font-size: 14px; }
+    #btn-fire { --c: #ee4a4a; width: 84px; height: 84px; right: calc(126px + env(safe-area-inset-right)); bottom: calc(64px + env(safe-area-inset-bottom)); }
+    #btn-sprint { --c: #44c26a; width: 70px; height: 70px; right: calc(40px + env(safe-area-inset-right)); bottom: calc(136px + env(safe-area-inset-bottom)); font-size: 12px; }
+    #btn-punch { --c: #3d8bff; width: 74px; height: 74px; right: calc(222px + env(safe-area-inset-right)); bottom: calc(108px + env(safe-area-inset-bottom)); font-size: 12px; }
+    #btn-kick { --c: #9a63f0; width: 74px; height: 74px; right: calc(210px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); font-size: 12px; }
+    .btn.on { filter: brightness(1.45); transform: scale(.94); }
+    #btn-sprint.active { background: radial-gradient(circle at 50% 35%, rgba(60,150,90,.9), rgba(20,70,40,.92)); }
     #hurt { position: fixed; inset: 0; box-shadow: inset 0 0 90px 24px rgba(255,0,0,.75); opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 6; }
     #boss { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(38vw, 250px); display: none; text-align: center; pointer-events: none; z-index: 6; }
     #boss-name { color: #ffb4a0; font: bold 12px Georgia, serif; letter-spacing: 2px; text-shadow: 0 0 4px #000; margin-bottom: 3px; }
     #boss-bar { height: 10px; border: 2px solid #fff; border-radius: 7px; background: rgba(0,0,0,.55); overflow: hidden; }
     #boss-fill { width: 100%; height: 100%; background: #c0302a; }
     #combo { position: fixed; top: 27%; left: 0; right: 0; text-align: center; color: #ffd84a; font: bold 24px Georgia, serif; letter-spacing: 2px; text-shadow: 0 0 8px #000, 0 0 3px #000; opacity: 0; transition: opacity .35s; pointer-events: none; }
-    #btn-sprint.active { background: rgba(60,180,90,.85); }
 
     #bigmap { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; flex-direction: column; }
     #bigmap canvas { border: 3px solid #e8d9a8; border-radius: 6px; box-shadow: 0 0 20px #000; }
@@ -40,7 +48,7 @@
     #lock { position: fixed; display: none; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid #ff3b3b; border-radius: 50%; box-shadow: 0 0 8px #000, inset 0 0 6px rgba(255,59,59,.5); pointer-events: none; z-index: 5; }
     #lock::before, #lock::after { content: ''; position: absolute; background: #ff3b3b; left: 50%; top: 50%; transform: translate(-50%, -50%); }
     #lock::before { width: 3px; height: 62px; } #lock::after { width: 62px; height: 3px; }
-    #btn-bag { position: fixed; top: calc(96px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 0; touch-action: none; }
+    #btn-bag { position: fixed; top: calc(96px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(235,238,245,.6); background: rgba(40,44,54,.78); display: flex; align-items: center; justify-content: center; padding: 0; touch-action: none; }
     #btn-bag svg { width: 28px; height: 28px; }
     #btn-bag.pulse { animation: bagpulse .6s ease-out; }
     @keyframes bagpulse { 0% { transform: scale(1); background: rgba(255,200,60,.9); } 50% { transform: scale(1.25); } 100% { transform: scale(1); background: rgba(0,0,0,.45); } }
@@ -57,7 +65,7 @@
     #btn-eagle.pulse { animation: eaglepulse .9s ease-out 3; }
     @keyframes eaglepulse { 0% { transform: scale(1); } 50% { transform: scale(1.25); box-shadow: 0 0 18px #ffcc55; } 100% { transform: scale(1); } }
     #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 30; }
-    #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(255,255,255,.7); background: rgba(0,0,0,.45); color: #ffd84a; font: bold 12px sans-serif; }
+    #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(235,238,245,.6); background: rgba(40,44,54,.78); color: #ffd84a; font: bold 13px sans-serif; box-shadow: 0 0 8px rgba(0,0,0,.5); }
   </style>
 </head>
 <body>
@@ -88,12 +96,12 @@
     </div>
   </div>
 
-  <div id="joy-base"><div id="joy-knob"></div></div>
-  <div class="btn" id="btn-jump">JUMP</div>
-  <div class="btn" id="btn-fire">FIRE</div>
-  <div class="btn" id="btn-punch">PUNCH</div>
-  <div class="btn" id="btn-kick">KICK</div>
-  <div class="btn" id="btn-sprint">RUN</div>
+  <div id="joy-base"><i class="au"></i><i class="ad"></i><i class="al"></i><i class="ar"></i><div id="joy-knob"></div></div>
+  <div class="btn" id="btn-jump"><svg viewBox="0 0 32 32"><circle class="f" cx="16" cy="6" r="2.6"/><path d="M16 10.5v8M16 12.5l-6.5-4.5M16 12.5l6.5-4.5M16 18.5l-5 7M16 18.5l5 7"/></svg><span>JUMP</span></div>
+  <div class="btn" id="btn-fire"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8.5"/><path d="M16 3v6M16 23v6M3 16h6M23 16h6"/><circle class="f" cx="16" cy="16" r="1.8"/></svg><span>FIRE</span></div>
+  <div class="btn" id="btn-punch"><svg viewBox="0 0 32 32"><path class="f" d="M8 15c0-1.6 1.1-2.7 2.5-2.7h.5V10.6c0-1.4 1-2.4 2.4-2.4.5 0 .9.1 1.3.3.4-.8 1.2-1.3 2.2-1.3s1.8.5 2.2 1.3c.4-.2.8-.3 1.3-.3 1.4 0 2.5 1 2.5 2.5v2.1c1.3.3 2 1.3 2 2.8v4.4c0 3.6-2.9 6.6-6.6 6.6h-2.6C10.7 26.7 8 24.1 8 20.6V15z"/><path d="M13.4 12.2v3.4M17.7 11.2v4.4M21.9 12.4v3.2" stroke="#1c2029" stroke-width="1.6"/></svg><span>PUNCH</span></div>
+  <div class="btn" id="btn-kick"><svg viewBox="0 0 32 32"><circle class="f" cx="12" cy="5.5" r="2.6"/><path d="M12 10v8M12 12.5l-5 3M12 12.5l5-2M12 18l-2.5 9M12 18l6.5-2.5 8-1"/></svg><span>KICK</span></div>
+  <div class="btn" id="btn-sprint"><svg viewBox="0 0 32 32"><circle class="f" cx="19.5" cy="6" r="2.6"/><path d="M18 11l-4 5 5 3-1 7M14 16l-5 1.5M18 11l5 3.5 3.5-.5M19 19l5 3 3 0"/></svg><span>RUN</span></div>
 
   <div id="bigmap" class="ui">
     <canvas id="bigmap-canvas" width="640" height="640"></canvas>
