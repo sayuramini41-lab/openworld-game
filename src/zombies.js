@@ -12,8 +12,8 @@ export const ZOMBIE = {
   reach: 3.4, windup: 0.55, atkCd: 1.25,
   sight: 42, lose: 80, wander: 1.3, chase: 7.2,   // metres / metres per second (the hero walks 8, sprints 14)
   radius: 1.1, bodyH: 3.4, headY: 2.7,
-  packs: 5, packMin: 2, packMax: 3,
-  respawn: 100,
+  packs: 3, packMin: 2, packMax: 3, packSep: 28,   // 6-9 zombies, all on the zombie island
+  respawn: 100, respawnFar: 45,
   showR: 120, aiR: 150, animR: 70
 };
 
@@ -24,6 +24,31 @@ const segDist2 = (px, pz, ax, az, bx, bz) => {
   const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
   return (px - ax - dx * t) ** 2 + (pz - az - dz * t) ** 2;
 };
+
+// The zombies live on ONE island only. Flood-fill the land (height > 0.5) from the given spot on a 3 m grid.
+// -> { cx, cz, size, inside(x, z) }  (inside = is this point on that island?)
+export function findIsland(heightAt, sx, sz) {
+  const STEP = 3, LAND = 0.5, key = (i, j) => i * 4096 + j;
+  const ci = Math.round(sx / STEP), cj = Math.round(sz / STEP);
+  let start = null;
+  for (let r = 0; r < 40 && !start; r++) for (let a = -r; a <= r && !start; a++) for (let b = -r; b <= r; b++) {
+    if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue;
+    if (heightAt((ci + a) * STEP, (cj + b) * STEP) > LAND) { start = [ci + a, cj + b]; break; }
+  }
+  const cells = new Set(); let sumX = 0, sumZ = 0;
+  if (start) {
+    const q = [start]; cells.add(key(start[0], start[1]));
+    while (q.length && cells.size < 20000) {
+      const [i, j] = q.pop(); sumX += i; sumZ += j;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj, k = key(ni, nj);
+        if (!cells.has(k) && heightAt(ni * STEP, nj * STEP) > LAND) { cells.add(k); q.push([ni, nj]); }
+      }
+    }
+  }
+  const n = Math.max(1, cells.size);
+  return { cx: sumX / n * STEP, cz: sumZ / n * STEP, size: cells.size, inside: (x, z) => cells.has(key(Math.round(x / STEP), Math.round(z / STEP))) };
+}
 
 export async function loadZombieTemplate() {
   const gltf = await new Promise((res, rej) => new GLTFLoader().load('./models/zombie.glb', res, undefined, rej));
@@ -45,7 +70,7 @@ export async function loadZombieTemplate() {
   return { tpl, clip: gltf.animations[0] || null, footY: isFinite(minY) ? minY : 0 };
 }
 
-// env: { groundAt(x,z), sites:[{x,z}], half, avoid:[{x,z,r}], blocked(x,z) -> bool, walk(x,z,dx,dz,y) -> bool }
+// env: { groundAt(x,z), sites:[{x,z}], half, avoid:[{x,z,r}], inside(x,z) -> bool (the zombie island), blocked(x,z) -> bool, walk(x,z,dx,dz,y) -> bool }
 export function createZombies(scene, template, env, onKill = () => {}) {
   const Z = ZOMBIE, S = Z.scale;
   const { tpl, clip, footY } = template;
@@ -57,13 +82,15 @@ export function createZombies(scene, template, env, onKill = () => {}) {
   };
   const free = (x, z) => {
     if (Math.max(Math.abs(x), Math.abs(z)) > env.half - 30 || !slopeOk(x, z)) return false;
+    if (env.inside && !env.inside(x, z)) return false;
     if (env.avoid.some(a => Math.hypot(a.x - x, a.z - z) < a.r)) return false;
     return !(env.blocked && env.blocked(x, z));
   };
-  function pickHome(far) {   // a random open spot; `far` = a point to stay away from
+  function pickHome(far) {   // a random open spot on the island; `far` = a point to stay away from
+    const R = env.radius || (env.half - 40), cx = env.cx || 0, cz = env.cz || 0;
     for (let i = 0; i < 600; i++) {
-      const x = (rnd() * 2 - 1) * (env.half - 40), z = (rnd() * 2 - 1) * (env.half - 40);
-      if (far && Math.hypot(far.x - x, far.z - z) < 140) continue;
+      const x = cx + (rnd() * 2 - 1) * R, z = cz + (rnd() * 2 - 1) * R;
+      if (far && Math.hypot(far.x - x, far.z - z) < Z.respawnFar) continue;
       if (free(x, z)) return { x, z };
     }
     return null;
@@ -107,7 +134,7 @@ export function createZombies(scene, template, env, onKill = () => {}) {
   for (let p = 0; p < Z.packs; p++) {
     const home = pickHome(null); if (!home) continue;
     const n = Z.packMin + Math.floor(rnd() * (Z.packMax - Z.packMin + 1));
-    home.pack = p; avoidAll.push({ x: home.x, z: home.z, r: 90 }); // keep the packs spread out
+    home.pack = p; avoidAll.push({ x: home.x, z: home.z, r: Z.packSep }); // keep the packs spread out
     for (let i = 0; i < n; i++) spawn(home, i);
   }
   avoidAll.length = avoidBase;
@@ -160,6 +187,7 @@ export function createZombies(scene, template, env, onKill = () => {}) {
   function reachable(zb, x, z) {
     if (Math.max(Math.abs(x), Math.abs(z)) > env.half - 12) return false;
     if (env.groundAt(x, z) < 0.5) return false;
+    if (env.inside && !env.inside(x, z)) return false;   // never leaves the island
     if (env.blocked && env.blocked(x, z)) return false;
     const dx = x - zb.x, dz = z - zb.z, d = Math.hypot(dx, dz) || 1;
     return env.walk ? env.walk(zb.x, zb.z, dx / d, dz / d, zb.y) : true;
@@ -196,7 +224,7 @@ export function createZombies(scene, template, env, onKill = () => {}) {
         }
         continue;
       }
-      if (dp > Z.aiR) continue;
+      if (dp > Z.aiR) { if (zb.state !== 'wander') { zb.state = 'wander'; zb.atkT = 0; zb.speed = 0; } continue; }   // far away: forget the player
       zb.t += dt; zb.atkCd -= dt; zb.hurtT -= dt;
       const dy = Math.abs(player.y - zb.y);
       const reachableP = active && dy < 6;      // an eagle high in the sky is out of reach

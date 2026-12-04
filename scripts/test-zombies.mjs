@@ -46,4 +46,23 @@ assert.equal(Z.hitBullet({ x: z1.x + 6, y: z1.y + 1, z: z1.z - 5 }, { x: z1.x + 
 const sky = { x: z1.x + 2, y: 40, z: z1.z };
 let hurt = 0; for (let i = 0; i < 200; i++) hurt += Z.update(0.05, sky, null).length;
 assert.equal(hurt, 0);
-console.log('zombie tests passed');
+
+// ---- the real world: every zombie lives on Palm Isle and can never leave it ----
+const { heightAt, REGIONS, HALF } = await import('../src/world.js');
+const { findIsland } = await import('../src/zombies.js');
+const reg = REGIONS.find(r => r.id === 'isle');
+const isle = findIsland(heightAt, reg.cx, reg.cz);
+assert.ok(isle.size > 300 && isle.size < 3000, 'island found, size ' + isle.size);
+assert.ok(!isle.inside(-34, -7), 'mainland is not the zombie island');
+const real = { groundAt: heightAt, half: HALF, sites: [], avoid: [], inside: isle.inside, cx: isle.cx, cz: isle.cz, radius: reg.R + 15 };
+const R = createZombies(new THREE.Scene(), { tpl, clip: null, footY: 0 }, real);
+assert.ok(R.zombies.length >= 6, 'zombies on the island: ' + R.zombies.length);
+assert.ok(R.zombies.every(z => isle.inside(z.x, z.z)), 'all spawn on the island');
+const mainland = { x: -34, y: 5, z: -7 };
+// a player standing in the water next to the island pulls them to the shore, but they must not step into the sea
+const shore = { x: reg.cx - 70, y: 1, z: reg.cz };
+for (let i = 0; i < 4000; i++) R.update(0.05, i % 2 ? shore : { x: reg.cx + 70, y: 1, z: reg.cz + 30 }, null);
+assert.ok(R.zombies.every(z => isle.inside(z.x, z.z)), 'nobody left the island after 200 s of chasing');
+for (let i = 0; i < 200; i++) R.update(0.05, mainland, null);
+assert.ok(R.zombies.every(z => z.state === 'wander' || !z.alive), 'mainland player is never hunted');
+console.log('zombie tests passed (' + R.zombies.length + ' zombies on Palm Isle, ' + isle.size * 9 + ' m2)');

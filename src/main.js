@@ -17,7 +17,7 @@ import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
 import { addCave, CAVE, CAVE_IN } from './cave.js';
 import { addCrocs, findCrocLakes } from './crocs.js';
-import { addZombies } from './zombies.js';
+import { addZombies, findIsland } from './zombies.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -651,9 +651,12 @@ function updateCoins(dt) {
     }
   }
 }
+// the zombies live on Palm Isle only (the small island in the south-east); the mainland has none
+const isleReg = REGIONS.find(r => r.id === 'isle');
+const zombieIsle = findIsland(heightAt, isleReg.cx, isleReg.cz);
 const zombieEnv = {
-  groundAt, half: HALF, sites: SITES,
-  avoid: [...SITES.map(s => ({ x: s.x, z: s.z, r: 55 })), { x: player.x, z: player.z, r: 110 }, { x: SUMMIT.x, z: SUMMIT.z, r: 80 }, { x: wf.base.x, z: wf.base.z, r: 70 }],
+  groundAt, half: HALF, sites: SITES, inside: zombieIsle.inside, cx: zombieIsle.cx, cz: zombieIsle.cz, radius: isleReg.R + 15,
+  avoid: SITES.map(s => ({ x: s.x, z: s.z, r: 16 })),   // not on top of the temple pad
   blocked: (x, z) => SITES.some(s => Math.hypot(s.x - x, s.z - z) < TEMPLE_BLOCK_R + 4),
   walk: (x, z, dx, dz, y) => canWalk(groundAt, SITES, x, z, dx, dz, y)
 };
@@ -926,6 +929,13 @@ function drawBigMap() {
     bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center'; bm.lineJoin = 'round';
     bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Crocodiles', x, y - 14);
     bm.fillStyle = '#fff'; bm.fillText('Crocodiles', x, y - 14);
+  }
+  {   // the zombie island
+    const x = (zombieIsle.cx + HALF) / WORLD * BM, y = (zombieIsle.cz + HALF) / WORLD * BM;
+    bm.fillStyle = '#e63946'; bm.strokeStyle = '#fff'; bm.lineWidth = 2.5; bm.beginPath(); bm.arc(x, y, 7, 0, 6.283); bm.fill(); bm.stroke();
+    bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center'; bm.lineJoin = 'round';
+    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Zombie Isle', x, y - 14);
+    bm.fillStyle = '#fff'; bm.fillText('Zombie Isle', x, y - 14);
   }
   drawArrow(bm, px, pz, -cam.yaw, 11);
 }
