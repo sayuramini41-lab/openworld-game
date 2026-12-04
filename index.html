@@ -11,7 +11,9 @@
     #minimap { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 110px; height: 110px; border-radius: 50%; border: 3px solid rgba(255,255,255,.8); box-shadow: 0 0 6px rgba(0,0,0,.6); }
     #map-hint { position: fixed; top: calc(124px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 116px; text-align: center; color: #fff; font: 11px sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
     #hp { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); width: 120px; height: 12px; border: 2px solid #fff; border-radius: 8px; background: rgba(0,0,0,.45); overflow: hidden; pointer-events: none; }
-    #hp-fill { width: 100%; height: 100%; background: #e63946; }
+    #hp-fill { width: 100%; height: 100%; background: #e63946; transition: width .25s; }
+    #hp.low { animation: hpblink .7s infinite; }
+    @keyframes hpblink { 50% { box-shadow: 0 0 10px 3px #ff2a2a; border-color: #ff8080; } }
     #hud { position: fixed; top: calc(34px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); color: #fff; font: 12px sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
     #banner { position: fixed; top: 16%; left: 0; right: 0; text-align: center; color: #fff; font: bold 26px Georgia, serif; letter-spacing: 3px; text-shadow: 0 0 8px #000, 0 0 3px #000; opacity: 0; transition: opacity .7s; pointer-events: none; }
 
@@ -104,13 +106,14 @@
     <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>
     <button class="home-btn" id="home-play">PLAY</button>
     <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
-    <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power</div>
+    <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0</div>
     <div id="home-help"><div id="help-box">
       <h3>HOW TO PLAY</h3>
       <p><b>Joystick</b> &ndash; walk. <b>RUN</b> &ndash; sprint. <b>JUMP</b> &ndash; jump.</p>
       <p><b>PUNCH / KICK</b> &ndash; hold the joystick in a direction and press: 8 different punches and 8 different kicks.</p>
       <p><b>FIRE</b> &ndash; shoot the current weapon. Find a weapon in the temple of each region.</p>
       <p><b>Monkey Temple</b> (highest peak) &ndash; defeat the Demon Guardian with punches and kicks, walk through the fire gate and touch the eagle statue for the Eagle power.</p>
+      <p><b>Health</b> &ndash; the red bar. Crocodiles live in two lakes (green icons on the map) and bite anyone near the water. Tap MEAT in the bag to eat and heal.</p>
       <p><b>Bag</b> &ndash; wood, meat, stone and your powers. <b>Map</b> &ndash; tap the minimap.</p>
       <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
     </div></div>
@@ -123,7 +126,7 @@
     <div id="bag-box">
       <div id="bag-title">BAG</div>
       <div class="bag-row"><i>&#x1FAB5;</i><span id="wood">WOOD: 0</span></div>
-      <div class="bag-row"><i>&#x1F356;</i><span id="meat">MEAT: 0</span></div>
+      <div class="bag-row"><i>&#x1F356;</i><span id="meat">MEAT: 0</span><small style="margin-left:8px;opacity:.7">tap to eat (+30 HP)</small></div>
       <div class="bag-row"><i>&#x1FAA8;</i><span id="stone">STONE: 0</span></div>
       <div id="bag-weapons">WEAPONS: PISTOL</div>
       <div id="bag-powers">POWERS: -</div>

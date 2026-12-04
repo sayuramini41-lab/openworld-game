@@ -16,6 +16,7 @@ import { addClouds } from './clouds.js';
 import { loadEagle } from './eagle.js';
 import { addSanctum, SANCT, SANCT_IN, GATE_OUT } from './sanctum.js';
 import { addCave, CAVE, CAVE_IN } from './cave.js';
+import { addCrocs, findCrocLakes } from './crocs.js';
 import { stickDir, pickMove, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 
@@ -276,7 +277,7 @@ function gainEagle() {
 // The guardian stands in front of the fire gate (the way into the sanctum with the eagle power) and the gate stays
 // sealed until he is beaten. He only yields to hand-to-hand moves: shots and weapons do nothing to him.
 // PUNCH / KICK + the joystick direction pick one of 8 punches / 8 kicks (see combat.js). Hits that follow each other build a combo.
-const hpFill = document.getElementById('hp-fill'), hurtEl = document.getElementById('hurt'), comboEl = document.getElementById('combo');
+const hpEl = document.getElementById('hp'), hpFill = document.getElementById('hp-fill'), hurtEl = document.getElementById('hurt'), comboEl = document.getElementById('combo');
 const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill');
 const MAX_HP = 100;
 let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
@@ -302,14 +303,27 @@ function unstickPlayer() {
     }
   }
 }
-function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; }
-function hurtPlayer(dmg, fx, fz) {
+function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; hpEl.classList.toggle('low', hp < 30); }
+let lastHurtBy = 'guard';
+function hurtPlayer(dmg, fx, fz, src = 'guard') {
+  lastHurtBy = src;
   setHp(hp - dmg); invT = 0.8; hpIdleT = 0;
   hurtEl.style.opacity = 1; setTimeout(() => { hurtEl.style.opacity = 0; }, 120);
   striker.cancel(); combo.reset();
   const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
   if (canWalk(groundAt, SITES, player.x, player.z, ux, uz, player.y)) { player.x += ux * 1.2; player.z += uz * 1.2; }   // knocked back
-  if (hp <= 0) defeatedByGuard();
+  if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else defeatedByGuard(); }
+}
+// last place the player stood that was dry, flat and well away from the crocodile lakes
+const lastSafe = { x: player.x, z: player.z }; let safeT = 0;
+function defeatedByCroc() {
+  if (fading) return;
+  say('A CROCODILE GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
+  teleport(() => {
+    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); combo.reset();
+    player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
+    player.y = Math.max(groundAt(player.x, player.z), 0.2);
+  });
 }
 function defeatedByGuard() {
   if (fading) return;
@@ -328,6 +342,10 @@ function onGuardDefeated() {
 }
 // the blow of a player move lands (called at the move's impact time)
 function resolveStrike(move) {
+  if (crocs && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
+    const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
+    if (ch) { say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); return; }
+  }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
   if (Math.hypot(dx, dz) - guard.radius > move.range || Math.abs(guard.y - player.y) > 2.5) return;   // missed
@@ -538,6 +556,14 @@ function smashRocks(w) {
 // Deer leave a small meat pickup that is collected by walking close to it.
 const MEAT_PER_DEER = 2, MEAT_PICK_R = 1.9;
 const meatEl = document.getElementById('meat');
+// tap MEAT in the bag to eat one piece: heals the player
+const eatMeat = () => {
+  if (meat <= 0) { say('NO MEAT  -  HUNT A DEER', 1.4); return; }
+  if (hp >= MAX_HP) { say('HEALTH IS ALREADY FULL', 1.4); return; }
+  meat -= 1; meatEl.textContent = 'MEAT: ' + meat; setHp(hp + 30); say('YOU ATE MEAT  +30 HEALTH', 1.6);
+};
+meatEl.parentElement.addEventListener('touchstart', e => { e.preventDefault(); eatMeat(); }, { passive: false });
+meatEl.parentElement.addEventListener('click', eatMeat);
 let meat = 0;
 const meatGeo = new THREE.IcosahedronGeometry(0.22, 1);
 const meatMat = new THREE.MeshLambertMaterial({ color: 0x9d4935 });
@@ -578,6 +604,13 @@ addDeer(scene, { groundAt, sites: SITES }, dropMeat)
 addElephants(scene, { groundAt, sites: SITES })
   .then(e => { elephants = e; })
   .catch(e => console.warn('elephant model failed', e));
+
+// crocodiles live in two of the inland lakes (marked on the maps)
+const crocLakes = findCrocLakes();
+let crocs = null;
+addCrocs(scene, crocLakes, () => { banner.textContent = 'CROCODILE DOWN'; banner.style.opacity = 1; bannerT = 1.6; })
+  .then(c => { crocs = c; })
+  .catch(e => console.warn('crocodile model failed', e));
 
 // ---------- Bag: collected items live in a panel opened with the bag button ----------
 const bagBtn = document.getElementById('btn-bag'), bagPanel = document.getElementById('bag-panel');
@@ -673,6 +706,10 @@ function meleeHit(id) {
       bannerT = 1.1;
     }
   }
+  if (crocs && w.melee) {
+    const ch = crocs.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
+    if (ch) say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1);
+  }
   if (w.smash) smashRocks(w);
   if (!w.cut || !treeLOD) return;
   const fx = Math.sin(player.face), fz = Math.cos(player.face);
@@ -745,7 +782,21 @@ function drawMinimap() {
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = '#5ac8ff'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 4, 0, 6.283); mm.fill(); mm.strokeStyle = '#fff'; mm.lineWidth = 1.5; mm.stroke(); }
   }
+  for (const l of crocLakes) {   // crocodile lakes
+    const dx = (l.cx - player.x) * k, dz = (l.cz - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) drawCrocIcon(mm, MM / 2 + x, MM / 2 + y, 0.55);
+  }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
+}
+// little green crocodile marker for the maps
+function drawCrocIcon(c, x, y, k) {
+  c.save(); c.translate(x, y); c.scale(k, k);
+  c.fillStyle = '#2f9e44'; c.strokeStyle = '#fff'; c.lineWidth = 2.4; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(-15, 0); c.lineTo(-6, -4); c.lineTo(8, -5); c.lineTo(15, -2.5); c.lineTo(15, 2.5); c.lineTo(8, 5); c.lineTo(-6, 4); c.closePath(); c.stroke(); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(9, -2.2, 1.4, 0, 6.283); c.fill();
+  c.restore();
 }
 
 // full map
@@ -789,7 +840,7 @@ bigBase.width = bigBase.height = BM;
     c.fillStyle = '#fff'; c.fillText('Waterfall', x, y - 12);
   }
   c.font = '11px sans-serif'; c.textAlign = 'left'; c.fillStyle = '#fff';
-  c.fillText('Models: SibeYu (pagoda), Andriy Shekh (katana) - CC BY 4.0', 8, BM - 8);
+  c.fillText('Models: SibeYu (pagoda), Andriy Shekh (katana) - CC BY 4.0; Monster (crocodile) - CC BY-NC-ND 4.0', 8, BM - 8);
   c.textAlign = 'center';
   c.font = 'bold 22px Georgia, serif';
   c.lineWidth = 5; c.strokeStyle = '#000'; c.strokeText('N', BM - 24, 30);
@@ -808,6 +859,13 @@ bigmap.addEventListener('touchstart', e => { e.preventDefault(); closeMap(); }, 
 function drawBigMap() {
   bm.drawImage(bigBase, 0, 0);
   const px = (player.x + HALF) / WORLD * BM, pz = (player.z + HALF) / WORLD * BM;
+  for (const l of crocLakes) {
+    const x = (l.cx + HALF) / WORLD * BM, y = (l.cz + HALF) / WORLD * BM;
+    drawCrocIcon(bm, x, y, 1.15);
+    bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center'; bm.lineJoin = 'round';
+    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Crocodiles', x, y - 14);
+    bm.fillStyle = '#fff'; bm.fillText('Crocodiles', x, y - 14);
+  }
   drawArrow(bm, px, pz, -cam.yaw, 11);
 }
 
@@ -980,6 +1038,12 @@ function tick(now) {
       bannerT = 1.1;
       continue;
     }
+    const crocHit = crocs && crocs.hitBullet(from, to, b.dmg);
+    if (crocHit) {
+      scene.remove(b.mesh); bullets.splice(i, 1);
+      say(crocHit.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1);
+      continue;
+    }
     if (elephants && elephants.blocks(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z)) b.life = 0;   // elephants stop shots
     if (guard && guard.blocksShot(b.mesh.position)) {   // the demon shrugs shots off: only punches and kicks hurt him
       guard.spark(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0.5); b.life = 0;
@@ -995,6 +1059,12 @@ function tick(now) {
   if (rabbits) rabbits.update(dt, player, input.sprint);
   if (deer) deer.update(dt, player, input.sprint);
   if (elephants) elephants.update(dt, player);
+  if (crocs) {
+    const bites = crocs.update(dt, player);
+    if (!inSanctum && !fading && invT <= 0) for (const b of bites) { hurtPlayer(b.dmg, b.x, b.z, 'croc'); say('CROCODILE BITE!  -' + b.dmg, 1.2); break; }
+  }
+  safeT -= dt;
+  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && groundAt(player.x, player.z) > 1.2 && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
   wf.update(dt, player);
   clouds.update(dt, player.x, player.z);
   updateMeat(dt);
