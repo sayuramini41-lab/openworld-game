@@ -66,9 +66,26 @@
     @keyframes eaglepulse { 0% { transform: scale(1); } 50% { transform: scale(1.25); box-shadow: 0 0 18px #ffcc55; } 100% { transform: scale(1); } }
     #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 30; }
     #btn-weapon { position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); min-width: 110px; padding: 8px 12px; border-radius: 16px; border: 2px solid rgba(235,238,245,.6); background: rgba(40,44,54,.78); color: #ffd84a; font: bold 13px sans-serif; box-shadow: 0 0 8px rgba(0,0,0,.5); }
+
+    /* ---------- home screen ---------- */
+    body.home .btn, body.home #joy-base, body.home #hp, body.home #hud, body.home #btn-weapon, body.home #btn-bag, body.home #minimap, body.home #map-hint, body.home #btn-eagle, body.home #banner { visibility: hidden; }
+    #home { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #fff; background: radial-gradient(ellipse at center, rgba(0,0,0,.05) 25%, rgba(8,12,22,.72) 100%), linear-gradient(to bottom, rgba(8,12,22,.55), rgba(8,12,22,0) 35%, rgba(8,12,22,0) 60%, rgba(8,12,22,.7)); transition: opacity .6s; }
+    #home.gone { opacity: 0; pointer-events: none; }
+    #home-title { font: bold clamp(40px, 10vw, 84px) Georgia, serif; letter-spacing: .14em; margin: 0; color: #f6dc9b; text-shadow: 0 3px 0 #7a4a12, 0 0 24px rgba(255,190,80,.55), 0 6px 18px #000; }
+    #home-title span { color: #fff; }
+    #home-sub { margin: 6px 0 clamp(14px, 4vh, 34px); font: clamp(12px, 2.4vw, 17px) Georgia, serif; letter-spacing: .32em; color: #e9e2cf; text-shadow: 0 2px 8px #000; }
+    .home-btn { display: block; width: min(60vw, 260px); margin: 8px auto; padding: 13px 0; border-radius: 34px; border: 3px solid #f2b824; background: radial-gradient(circle at 50% 30%, rgba(90,78,50,.9), rgba(30,26,20,.92)); color: #ffe9b0; font: bold 19px Georgia, serif; letter-spacing: .25em; box-shadow: 0 0 16px rgba(242,184,36,.55), inset 0 0 10px rgba(0,0,0,.5); touch-action: none; cursor: pointer; }
+    .home-btn.alt { border-color: rgba(235,238,245,.65); box-shadow: 0 0 10px rgba(0,0,0,.6); font-size: 14px; padding: 10px 0; color: #e8ebf2; background: rgba(40,44,54,.8); }
+    .home-btn:active { transform: scale(.96); filter: brightness(1.3); }
+    #home-help { display: none; position: absolute; inset: 0; z-index: 2; background: rgba(8,12,22,.92); align-items: center; justify-content: center; }
+    #home-help.open { display: flex; }
+    #help-box { width: min(86vw, 440px); max-height: 86vh; overflow: auto; box-sizing: border-box; padding: 16px 20px; border-radius: 18px; background: rgba(32,26,20,.96); border: 2px solid #c9a46a; text-align: left; font: 14px/1.5 sans-serif; box-shadow: 0 0 24px #000; }
+    #help-box h3 { margin: 0 0 8px; text-align: center; font: bold 17px Georgia, serif; letter-spacing: 3px; color: #f0d9a8; }
+    #help-box p { margin: 5px 0; } #help-box b { color: #ffd84a; }
+    #home-ver { position: absolute; bottom: calc(8px + env(safe-area-inset-bottom)); font: 11px sans-serif; color: rgba(255,255,255,.5); }
   </style>
 </head>
-<body>
+<body class="home">
   <canvas id="minimap" class="ui" width="110" height="110"></canvas>
   <div id="map-hint">tap = full map</div>
   <div id="hp"><div id="hp-fill"></div></div>
@@ -80,6 +97,22 @@
   <div id="combo"></div>
   <button id="btn-weapon" class="ui">PISTOL</button>
   <button id="btn-eagle" class="ui">EAGLE &#x21c4;</button>
+  <div id="home" class="ui">
+    <h1 id="home-title">OPEN<span>WORLD</span></h1>
+    <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>
+    <button class="home-btn" id="home-play">PLAY</button>
+    <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
+    <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power</div>
+    <div id="home-help"><div id="help-box">
+      <h3>HOW TO PLAY</h3>
+      <p><b>Joystick</b> &ndash; walk. <b>RUN</b> &ndash; sprint. <b>JUMP</b> &ndash; jump.</p>
+      <p><b>PUNCH / KICK</b> &ndash; hold the joystick in a direction and press: 8 different punches and 8 different kicks.</p>
+      <p><b>FIRE</b> &ndash; shoot the current weapon. Find a weapon in the temple of each region.</p>
+      <p><b>Monkey Temple</b> (highest peak) &ndash; defeat the Demon Guardian with punches and kicks, walk through the fire gate and touch the eagle statue for the Eagle power.</p>
+      <p><b>Bag</b> &ndash; wood, meat, stone and your powers. <b>Map</b> &ndash; tap the minimap.</p>
+      <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
+    </div></div>
+  </div>
   <div id="fade"></div>
   <button id="btn-bag" class="ui" aria-label="Bag">
     <svg viewBox="0 0 32 32"><path fill="#f0d9a8" d="M12 3h8a3 3 0 0 1 3 3v1.2A8 8 0 0 1 26 13v12a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13a8 8 0 0 1 3-5.8V6a3 3 0 0 1 3-3zm0 3v1h8V6h-8z"/><rect x="10" y="17" width="12" height="7" rx="2" fill="#8a5a2b"/><rect x="11" y="19.5" width="10" height="1.6" fill="#f0d9a8"/></svg>

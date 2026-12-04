@@ -804,9 +804,26 @@ function angleLerp(a, b, t) {
   return a + d * t;
 }
 
+// ---------- Home screen ----------
+// The world keeps running behind the title; the camera slowly circles the hero until PLAY is pressed.
+let started = false;
+{
+  const home = document.getElementById('home'), help = document.getElementById('home-help');
+  const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
+  tap(document.getElementById('home-play'), () => {
+    if (started) return;
+    started = true; home.classList.add('gone'); document.body.classList.remove('home');
+    cam.elev = 0.35; cam.yaw = player.face + Math.PI;
+    setTimeout(() => { home.style.display = 'none'; }, 700);
+  });
+  tap(document.getElementById('home-howto'), () => help.classList.add('open'));
+  tap(document.getElementById('help-close'), () => help.classList.remove('open'));
+}
+
 function tick(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  if (!started) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; cam.yaw += dt * 0.15; cam.elev = 0.22; }
 
   let mx = input.mx, mz = input.mz;
   const len = Math.hypot(mx, mz);
