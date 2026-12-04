@@ -1,6 +1,6 @@
 // Plain-node checks of src/combat.js:  node scripts/test-combat.mjs
 import assert from 'node:assert/strict';
-import { stickDir, pickMove, PUNCHES, KICKS, Striker, Combo, GuardBrain, GUARD, GUARD_MOVES } from '../src/combat.js';
+import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, KICK_TECHNIQUES, PUNCHES, KICKS, Striker, Combo, GuardBrain, GUARD, GUARD_MOVES } from '../src/combat.js';
 
 // ---- joystick -> direction (mx right, mz down) ----
 const dirs = [
@@ -40,6 +40,31 @@ for (const m of [...Object.values(PUNCHES), ...Object.values(KICKS)]) {
   s.update((m.dur - m.windup) * 0.6);              // now past 70%
   assert.ok(s.start(KICKS.fwd, true), 'chain after the hit');
   assert.equal(s.move.id, KICKS.fwd.id);
+}
+
+
+
+// ---- expanded mobile kick techniques and repeat-tap combos ----
+{
+  const expected = ['HIGH KICK','FRONT KICK','BACK KICK','SPINNING JUMP KICK','SWEEP KICK',
+    'FRONT JUMP KICK','LOW KICK','AXE KICK','HORSE KICK'];
+  const dirs = ['neutral','fwd','back','up','down','upfwd','downfwd','upback','downback'];
+  assert.deepEqual(dirs.map(d => pickKickTechnique(d).name), expected);
+  assert.equal(pickKickTechnique('neutral', 2).name, 'HIGH KNEE KICK');
+  assert.equal(pickKickTechnique('down', 2).name, 'DOUBLE SWEEP KICK');
+  assert.equal(pickKickTechnique('down', 3).name, 'SWEEP KICK TO THE HEAD');
+  assert.equal(pickKickTechnique('up', 2).name, 'JUMPING DOUBLE SPIN KICK');
+  assert.equal(pickKickTechnique('upfwd', 2).name, 'SHORT JUMP KICK');
+  assert.equal(pickKickTechnique('downfwd', 2).name, 'KNEE KICK');
+  assert.equal(pickKickTechnique('upback', 2).name, 'KICK FLIP');
+  assert.equal(pickKickTechnique('back', 2).name, 'TWO LEG JUMP KICK');
+  assert.equal(pickKickTechnique('fwd', 2).name, 'DOUBLE KICK');
+  assert.equal(pickKickTechnique('fwd', 3).name, 'SWOOP TRIPLE KICK');
+  assert.equal(GRAB_AND_KICK.name, 'GRAB AND KICK');
+  const seq = new KickSequence(0.85);
+  assert.equal(seq.peek('down').name, 'SWEEP KICK');
+  seq.commit('down'); assert.equal(seq.peek('down').name, 'DOUBLE SWEEP KICK');
+  seq.update(0.9); assert.equal(seq.peek('down').name, 'SWEEP KICK');
 }
 
 // ---- combo ----
