@@ -26,6 +26,8 @@ import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STI
 import { addGuard } from './guard.js';
 import { addFlora } from './flowers.js';
 import { loadLion, LION } from './lion.js';
+import { createRpg, createStamina } from './rpg.js';
+import { addHeroPanel } from './heroPanel.js';
 import { listSaves, addSave, deleteSave, nextName } from './saves.js';
 
 // ---------- Renderer / Scene ----------
@@ -255,7 +257,7 @@ const toggleLion = () => { if (lionPower && !inSanctum && !fading) setLion(!lion
 lionBtn.addEventListener('touchstart', e => { e.preventDefault(); toggleLion(); }, { passive: false });
 lionBtn.addEventListener('click', toggleLion);
 function gainLion() {
-  lionPower = true; cave.gain();
+  lionPower = true; cave.gain(); gainXp('power');
   lionBtn.style.display = 'block'; lionBtn.classList.add('pulse');
   showPowers(); bagPulse();
   say('LION POWER!  leave the cave and press LION', 4);
@@ -288,7 +290,7 @@ function lionStep(dt) {
   bite.t -= dt;
   if (bite.t > 0) return;
   bite = null;
-  const prey = deer && deer.hitMelee(player.x, player.z, player.face, LION.range, LION.dmg);
+  const prey = deer && deer.hitMelee(player.x, player.z, player.face, LION.range, LION.dmg * rpg.power());
   if (prey) { say(prey.killed ? 'THE LION CATCHES A DEER' : 'DEER HIT', 1.2); return; }
   const claw = pickMove('punch', 'fwd'), demon = guard && guard.alive && guard.inReach(player.x, player.z, LION.range);
   resolveStrike({ ...claw, name: 'LION CLAW', dmg: demon ? claw.dmg * 1.8 : LION.dmg, range: LION.range });
@@ -352,12 +354,12 @@ function leaveCave() {
 let cavePrizeTaken = false;
 function openCaveChest() {
   if (cavePrizeTaken) return;
-  cavePrizeTaken = true;
+  cavePrizeTaken = true; gainXp('chest');
   stone += 8; stoneEl.textContent = 'STONE: ' + stone; bagPulse();
   say('TREASURE FOUND!  +8 STONE', 3.2);
 }
 function gainEagle() {
-  eaglePower = true; sanctum.gain();
+  eaglePower = true; sanctum.gain(); gainXp('power');
   eagleBtn.style.display = 'block'; eagleBtn.classList.add('pulse');
   showPowers();
   bagPulse();
@@ -370,7 +372,26 @@ function gainEagle() {
 // PUNCH / KICK + the joystick direction pick one of 8 punches / 8 kicks (see combat.js). Hits that follow each other build a combo.
 const hpEl = document.getElementById('hp'), hpFill = document.getElementById('hp-fill'), hurtEl = document.getElementById('hurt'), comboEl = document.getElementById('combo');
 const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill');
-const MAX_HP = 100;
+// level, experience and stats (rpg.js); running costs stamina
+const rpg = createRpg(), stamina = createStamina();
+let MAX_HP = rpg.maxHp(), running = false;
+const stEl = document.getElementById('stamina'), stFill = document.getElementById('stamina-fill'), toastEl = document.getElementById('level-toast');
+const heroUi = addHeroPanel(rpg, () => [eaglePower && 'Eagle', lionPower && 'Lion'].filter(Boolean).join(', '), applyStats);
+function applyStats() {   // after levelling up or spending points: more maximum HP is also added to the current HP
+  const gain = rpg.maxHp() - MAX_HP;
+  MAX_HP = rpg.maxHp();
+  setHp(hp + Math.max(0, gain));
+  heroUi.bars();
+}
+let toastT = 0;
+function gainXp(kind, n = 1) {
+  const up = rpg.reward(kind, n);
+  if (up) {
+    applyStats(); setHp(MAX_HP); stamina.value = rpg.maxStamina();
+    toastEl.textContent = 'LEVEL UP!  Lv ' + rpg.level + '   +' + up * 3 + ' STAT POINTS';
+    toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = 0; }, 2800);
+  } else heroUi.bars();
+}
 let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
 const striker = new Striker(), combo = new Combo(), kickSequence = new KickSequence();
 let lastPunchAt = -Infinity;
@@ -395,11 +416,14 @@ function unstickPlayer() {
     }
   }
 }
-function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; hpEl.classList.toggle('low', hp < 30); }
+function setHp(v) { hp = Math.max(0, Math.min(MAX_HP, v)); hpFill.style.width = (hp / MAX_HP * 100) + '%'; hpEl.classList.toggle('low', hp < MAX_HP * 0.3); }
+heroUi.bars();
 let lastHurtBy = 'guard';
 function hurtPlayer(dmg, fx, fz, src = 'guard') {
   lastHurtBy = src;
-  setHp(hp - dmg); invT = 0.8; hpIdleT = 0;
+  const taken = rpg.hurt(dmg);   // defense softens the blow, agility may dodge it
+  if (!taken) { invT = 0.5; setTimeout(() => say('DODGED!', 0.8), 0); return; }
+  setHp(hp - taken); invT = 0.8; hpIdleT = 0;
   hurtEl.style.opacity = 1; setTimeout(() => { hurtEl.style.opacity = 0; }, 120);
   striker.cancel(); combo.reset();
   const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
@@ -438,27 +462,29 @@ function defeatedByGuard() {
   });
 }
 function onGuardDefeated() {
+  gainXp('guard');
   sanctum.setSealed(false);
   combo.reset();
   say('DEMON GUARDIAN DEFEATED  -  THE FIRE GATE IS OPEN', 4.5);
 }
 // the blow of a player move lands (called at the move's impact time)
 function resolveStrike(move) {
+  const blow = rpg.strike(move.dmg), crit = blow.crit ? 'CRITICAL!  ' : '';   // level, strength and mastery
   if (crocs && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
-    const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
-    if (ch) { striker.freeze(); say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); return; }
+    const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, blow.dmg);
+    if (ch) { striker.freeze(); say(crit + (ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT'), 1); return; }
   }
   if (zombies && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
-    const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
-    if (zh) { striker.freeze(); say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT', 1); return; }
+    const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, blow.dmg);
+    if (zh) { striker.freeze(); say(crit + (zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT'), 1); return; }
   }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
   if (Math.hypot(dx, dz) - guard.radius > move.range || Math.abs(guard.y - player.y) > 2.5) return;   // missed
-  const res = guard.hurt(move.dmg * combo.hit(), move, player.x, player.z);
+  const res = guard.hurt(blow.dmg * combo.hit(), move, player.x, player.z);
   if (!res) return;
   striker.freeze();
-  comboEl.textContent = combo.n >= 2 ? 'COMBO x' + combo.n : move.name;
+  comboEl.textContent = crit + (combo.n >= 2 ? 'COMBO x' + combo.n : move.name);
   comboEl.style.opacity = 1; comboShow = 1;
   if (res.killed) onGuardDefeated();
 }
@@ -676,7 +702,7 @@ function smashRocks(w) {
     if (++n >= 3) break;
   }
   if (n) {
-    rocksSmashed += n; stone += got; stoneEl.textContent = 'STONE: ' + stone; bagPulse();
+    gainXp('rock', n); rocksSmashed += n; stone += got; stoneEl.textContent = 'STONE: ' + stone; bagPulse();
     banner.textContent = 'ROCK SMASHED  +' + got + ' STONE'; banner.style.opacity = 1; bannerT = 1.2;
   }
 }
@@ -726,7 +752,7 @@ function updateMeat(dt) {
     }
   }
 }
-addDeer(scene, { groundAt, sites: SITES }, dropMeat)
+addDeer(scene, { groundAt, sites: SITES }, (x, y, z) => { dropMeat(x, y, z); gainXp('deer'); })
   .then(animals => { deer = animals; })
   .catch(e => console.warn('deer model failed', e));
 addElephants(scene, { groundAt, sites: SITES })
@@ -736,7 +762,7 @@ addElephants(scene, { groundAt, sites: SITES })
 // crocodiles live in two of the inland lakes (marked on the maps)
 const crocLakes = findCrocLakes();
 let crocs = null;
-addCrocs(scene, crocLakes, () => { banner.textContent = 'CROCODILE DOWN'; banner.style.opacity = 1; bannerT = 1.6; })
+addCrocs(scene, crocLakes, () => { gainXp('croc'); banner.textContent = 'CROCODILE DOWN'; banner.style.opacity = 1; bannerT = 1.6; })
   .then(c => { crocs = c; })
   .catch(e => console.warn('crocodile model failed', e));
 
@@ -772,7 +798,7 @@ const zombieEnv = {
   blocked: (x, z) => SITES.some(s => Math.hypot(s.x - x, s.z - z) < TEMPLE_BLOCK_R + 4),
   walk: (x, z, dx, dz, y) => canWalk(groundAt, SITES, x, z, dx, dz, y)
 };
-addZombies(scene, zombieEnv, pos => dropCoin(pos.x, pos.y, pos.z))
+addZombies(scene, zombieEnv, pos => { dropCoin(pos.x, pos.y, pos.z); gainXp('zombie'); })
   .then(z => { zombies = z; })
   .catch(e => console.warn('zombie model failed', e));
 
@@ -942,7 +968,7 @@ function meleeHit(id) {
     dropLogs(t.x + ux * 1.8, t.z + uz * 1.8, groundAt(t.x + ux * 1.8, t.z + uz * 1.8), 0.9);
     if (++n >= 4) break;
   }
-  if (n) { treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
+  if (n) { gainXp('tree', n); treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
 }
 
 // ---------- Map (minimap + full map) ----------
@@ -1161,7 +1187,7 @@ function saveGame(name) {
     v: 1, time: Date.now(),
     x: player.x, y: player.y, z: player.z, face: player.face, yaw: cam.yaw,
     hp, coins, wood, meat, stone, rocksSmashed, treesCut,
-    owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, lion: lionPower, lionForm, cavePrize: cavePrizeTaken,
+    owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, lion: lionPower, lionForm, cavePrize: cavePrizeTaken, rpg: rpg.save(),
     taken: temples.takenIds(), trees, rocks
   };
   return addSave(name, s);
@@ -1170,6 +1196,7 @@ function loadGame(s) {
   if (!s || s.v !== 1 || !isFinite(s.x) || !isFinite(s.z)) return false;
   player.x = s.x; player.z = s.z; player.y = isFinite(s.y) ? s.y : groundAt(s.x, s.z);
   player.vy = 0; player.face = s.face || 0; cam.yaw = s.yaw || 0;
+  rpg.load(s.rpg); MAX_HP = rpg.maxHp(); stamina.value = rpg.maxStamina(); heroUi.bars();
   setHp(s.hp > 0 ? s.hp : MAX_HP);
   setCoins(s.coins | 0);
   wood = s.wood | 0; woodEl.textContent = 'WOOD: ' + wood;
@@ -1266,6 +1293,7 @@ let paused = false;
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
   const setPause = on => {
     if (on && !started) return;
+    heroUi.panel.classList.remove('open');
     paused = on; pPanel.classList.toggle('open', on);
     if (on && saveBox.style.display !== 'flex') { exitBox.style.display = 'none'; pauseMain.style.display = 'flex'; }   // a half-typed save name survives switching apps
     if (!on) { saveBox.style.display = 'none'; pPanel.classList.remove('naming'); saveName.blur(); }
@@ -1274,6 +1302,13 @@ let paused = false;
   const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
   const saveBox = document.getElementById('save-box'), saveName = document.getElementById('save-name'), saveOk = document.getElementById('save-ok');
   tap(pBtn, () => setPause(true));
+  keepNativeTouch(heroUi.panel);
+  tap(heroUi.badge, () => {
+    if (!started || paused) return;
+    paused = true; input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; sprintBtn.classList.remove('active');
+    heroUi.render(); heroUi.panel.classList.add('open');
+  });
+  document.getElementById('hero-close').addEventListener('click', () => setPause(false));
   tap(document.getElementById('pause-resume'), () => setPause(false));
   const flash = (el, txt, ms = 1600) => { const old = el.dataset.t || (el.dataset.t = el.textContent); el.textContent = txt; clearTimeout(el._to); el._to = setTimeout(() => { el.textContent = old; }, ms); };
   // SAVE and SAVE & EXIT both ask for a name first; the next number is already filled in
@@ -1324,7 +1359,10 @@ function tick(now) {
   const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw);
   const vx = mx * cos + mz * sin;
   const vz = -mx * sin + mz * cos;
-  const speed = eagleForm ? (input.sprint ? 19 : 13) : lionForm ? (input.sprint ? LION.run : LION.walk) : (input.sprint ? 14 : 8);
+  running = input.sprint && (eagleForm || !stamina.tired);
+  const speed = (eagleForm ? (running ? 19 : 13) : lionForm ? (running ? LION.run : LION.walk) : (running ? 14 : 8)) * rpg.speed();
+  stamina.step(dt, running && !eagleForm && !fading && Math.hypot(input.mx, input.mz) > 0.05, rpg.maxStamina(), lionForm ? 0.6 : 1);
+  stFill.style.width = (stamina.value / rpg.maxStamina() * 100) + '%'; stEl.classList.toggle('tired', stamina.tired);
   const fireOn = input.fire && !eagleForm && !lionForm && !inSanctum && !fading && !striker.active;
   if (fading) { mx = 0; mz = 0; }
   const moving = !fading && !striker.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
@@ -1425,11 +1463,11 @@ function tick(now) {
     if (fight && !guardTipShown) { guardTipShown = true; say('PUNCH / KICK  +  JOYSTICK DIRECTION = 8 DIFFERENT MOVES', 4); }
     if (fight !== bossShown) { bossShown = fight; bossEl.style.display = fight ? 'block' : 'none'; }
     if (fight) bossFill.style.width = (guard.hp / guard.maxHp * 100) + '%';
-    if (hp < MAX_HP && hpIdleT > 4 && !fight) setHp(hp + 8 * dt);   // slow recovery when the fight is over
-  } else if (hp < MAX_HP && hpIdleT > 4) setHp(hp + 8 * dt);
+    if (hp < MAX_HP && hpIdleT > 4 && !fight) setHp(hp + MAX_HP * 0.08 * dt);   // slow recovery when the fight is over
+  } else if (hp < MAX_HP && hpIdleT > 4) setHp(hp + MAX_HP * 0.08 * dt);
   if (comboShow > 0 && (comboShow -= dt) <= 0) comboEl.style.opacity = 0;
   const got = temples.update(dt, player);
-  if (got) pickUp(got);
+  if (got) { pickUp(got); gainXp('temple'); }
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     const from = { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z };
@@ -1473,8 +1511,8 @@ function tick(now) {
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   updateLogs(dt);
   updateChunks(dt);
-  if (rabbits) rabbits.update(dt, player, input.sprint);
-  if (deer) deer.update(dt, player, input.sprint);
+  if (rabbits) rabbits.update(dt, player, running);
+  if (deer) deer.update(dt, player, running);
   if (elephants) elephants.update(dt, player);
   if (crocs) {
     const bites = crocs.update(dt, player);
@@ -1514,10 +1552,10 @@ function tick(now) {
   if (!rig && striker.move && striker.move.spin) {   // (the rigged hero turns inside its own strike pose)
     const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
   hero.rotation.y = player.face + spin;
-  if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
+  if (moving && player.onGround) walkT += dt * (running ? 14 : 9);
   const weaponId = owned[slot];
   const melee = !!weaponId && !!WEAPONS[weaponId].melee;
-  const anim = { moving, sprint: input.sprint, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId, strike: striker.active ? { move: striker.move, p: striker.p, hitP: striker.hitP } : null };
+  const anim = { moving, sprint: running, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId, strike: striker.active ? { move: striker.move, p: striker.p, hitP: striker.hitP } : null };
   if (rig) {
     rig.update(dt, anim);
   } else {
