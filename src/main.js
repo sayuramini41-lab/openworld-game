@@ -1093,7 +1093,7 @@ function saveGame() {
     v: 1, time: Date.now(),
     x: player.x, y: player.y, z: player.z, face: player.face, yaw: cam.yaw,
     hp, coins, wood, meat, stone, rocksSmashed, treesCut,
-    owned: owned.slice(), slot, eagle: eaglePower, cavePrize: cavePrizeTaken,
+    owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, cavePrize: cavePrizeTaken,
     taken: temples.takenIds(), trees, rocks
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
@@ -1121,6 +1121,7 @@ function loadGame() {
     eaglePower = true; sanctum.gain();
     eagleBtn.style.display = 'block'; bagPowers.textContent = 'POWERS: EAGLE FORM';
   }
+  if (s.eagle && s.form && !eagleForm) setEagle(true);   // saved while flying: continue as the eagle
   // trees that were chopped stay gone, smashed rocks stay smashed
   for (const i of s.trees || []) if (T.pine[i]) T.pine[i].cut = true;
   for (const i of s.rocks || []) {
