@@ -57,7 +57,7 @@
     #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 30; }
 
     /* ---------- home screen ---------- */
-    body.home .btn, body.home #joy-base, body.home #hp, body.home #coins, body.home #hud, body.home #btn-weapon, body.home #btn-bag, body.home #btn-wear, body.home #minimap, body.home #map-hint, body.home #btn-eagle, body.home #banner { visibility: hidden; }
+    body.home .btn, body.home #joy-base, body.home #hp, body.home #coins, body.home #hud, body.home #btn-weapon, body.home #btn-bag, body.home #btn-wear, body.home #minimap, body.home #btn-eagle, body.home #banner { visibility: hidden; }
     #home { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #fff; background: radial-gradient(ellipse at center, rgba(0,0,0,.05) 25%, rgba(8,12,22,.72) 100%), linear-gradient(to bottom, rgba(8,12,22,.55), rgba(8,12,22,0) 35%, rgba(8,12,22,0) 60%, rgba(8,12,22,.7)); transition: opacity .6s; }
     #home.gone { opacity: 0; pointer-events: none; }
     #home-title { font: bold clamp(40px, 10vw, 84px) Georgia, serif; letter-spacing: .14em; margin: 0; color: #f6dc9b; text-shadow: 0 3px 0 #7a4a12, 0 0 24px rgba(255,190,80,.55), 0 6px 18px #000; }
@@ -86,7 +86,6 @@
     @supports (height: 100dvh) { :root { --p: max(.34px, min(calc(100vw / 1672), calc(100dvh / 941))); } }
 
     #minimap { position: fixed; top: calc(38 * var(--p) + var(--st)); left: calc(75 * var(--p) + var(--sl)); width: max(80px, calc(240 * var(--p))); height: max(80px, calc(240 * var(--p))); border-radius: 50%; border: max(2px, calc(5 * var(--p))) solid rgba(255,255,255,.9); box-shadow: 0 0 8px rgba(0,0,0,.6); }
-    #map-hint { position: fixed; top: calc(284 * var(--p) + var(--st)); left: calc(60 * var(--p) + var(--sl)); width: max(90px, calc(270 * var(--p))); text-align: center; color: #fff; font: max(10px, calc(22 * var(--p))) sans-serif; text-shadow: 0 0 4px #000; pointer-events: none; }
     #btn-pause { position: fixed; top: calc(30 * var(--p) + var(--st)); left: calc(348 * var(--p) + var(--sl)); z-index: 30; width: max(42px, calc(84 * var(--p))); height: max(42px, calc(84 * var(--p))); border-radius: 22%; border: 2px solid rgba(255,255,255,.28); background: linear-gradient(to bottom, #2b3550, #161d30); box-shadow: 0 2px 8px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.15); padding: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
     #btn-pause svg { width: 48%; height: 48%; fill: #fff; }
 
@@ -134,6 +133,8 @@
     #xhair::before, #xhair::after { content: ''; position: absolute; background: #ff8a1f; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 3px #000; }
     #xhair::before { width: 2px; height: 160%; } #xhair::after { width: 160%; height: 2px; }
     #btn-eagle { right: calc(max(265 * var(--p), 120px) + 60 * var(--p) + var(--sr) + 14px) !important; }
+    #map-n { position: fixed; left: 0; top: 0; width: max(20px, calc(46 * var(--p))); height: max(20px, calc(46 * var(--p))); margin: calc(max(20px, calc(46 * var(--p))) / -2) 0 0 calc(max(20px, calc(46 * var(--p))) / -2); border-radius: 50%; background: #1b2231; border: max(1.5px, calc(3 * var(--p))) solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.6); color: #fff; font: bold max(11px, calc(26 * var(--p))) sans-serif; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2; }
+    body.home #map-n { visibility: hidden; }
     #rotate { display: none; position: fixed; inset: 0; z-index: 100; background: #0b1020; color: #f6dc9b; flex-direction: column; align-items: center; justify-content: center; text-align: center; font: bold 20px Georgia, serif; letter-spacing: .1em; }
     #rotate i { font-style: normal; font-size: 64px; display: block; margin-bottom: 12px; animation: rot 1.6s ease-in-out infinite; }
     @keyframes rot { 0%, 30% { transform: rotate(0); } 70%, 100% { transform: rotate(90deg); } }
@@ -155,7 +156,7 @@
 </head>
 <body class="home">
   <canvas id="minimap" class="ui" width="220" height="220"></canvas>
-  <div id="map-hint">tap = full map</div>
+  <div id="map-n">N</div>
   <div id="coins"><span id="coin-count">● 0</span></div>
   <div id="hp"><div id="hp-track"><div id="hp-fill"></div></div></div>
   <div id="hud">FPS: --</div>

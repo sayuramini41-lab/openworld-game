@@ -895,7 +895,7 @@ mapImg.width = mapImg.height = MAP_RES;
 }
 
 // minimap
-const minimapEl = document.getElementById('minimap');
+const minimapEl = document.getElementById('minimap'), mapN = document.getElementById('map-n');
 const mm = minimapEl.getContext('2d');
 const MM = 110, MM_RANGE = 60;
 function drawArrow(ctx, x, y, rot, size) {
@@ -1370,6 +1370,10 @@ function tick(now) {
   }
   renderer.render(scene, camera);
   drawMinimap();
+  if (mapN) {   // the N badge rides the minimap rim at the true north (the map turns with the camera)
+    const r = minimapEl.getBoundingClientRect(), rad = r.width / 2;
+    mapN.style.transform = `translate(${r.left + rad + Math.sin(cam.yaw) * rad}px, ${r.top + rad - Math.cos(cam.yaw) * rad}px)`;
+  }
   if (bigOpen) drawBigMap();
   updateRegion(dt);
 
