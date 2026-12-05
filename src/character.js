@@ -5,7 +5,7 @@
 // air   -> walk frozen in mid-stride
 // fire  -> right arm is pointed forward procedurally, gun shown in hand
 import * as THREE from 'three';
-import { samplePose, poseWeight } from './fightPoses.js';
+import { samplePose, poseWeight, GUARD_POSE } from './fightPoses.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const SCALE = 1.1; // model is ~1.8m tall
@@ -73,7 +73,7 @@ export async function loadHero(parent) {
 
   // lowest foot height in hero space
   const footY = () => Math.min(...[B.LeftFoot, B.RightFoot].map(f => { f.updateWorldMatrix(true, false); return parent.worldToLocal(f.getWorldPosition(footP)).y; }));
-  const footP = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ'), pivot = new THREE.Vector3(0, 1, 0), dirP = new THREE.Vector3();
+  const footP = new THREE.Vector3(), turn = new THREE.Quaternion(), body = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ'), pivot = new THREE.Vector3(0, 1, 0), dirP = new THREE.Vector3();
   const CHAINS = [['chest', 'Spine', 'Spine1'], ['chest', 'Spine1', 'Spine2'], ['head', 'Neck', 'Head'],
     ['rThigh', 'RightUpLeg', 'RightLeg'], ['rShin', 'RightLeg', 'RightFoot'], ['lThigh', 'LeftUpLeg', 'LeftLeg'], ['lShin', 'LeftLeg', 'LeftFoot'],
     ['rArm', 'RightArm', 'RightForeArm'], ['rFore', 'RightForeArm', 'RightHand'], ['lArm', 'LeftArm', 'LeftForeArm'], ['lFore', 'LeftForeArm', 'LeftHand']];
@@ -84,18 +84,31 @@ export async function loadHero(parent) {
   let dirty = false;
   const unpose = () => { if (dirty) { for (const s of posed) s.bone.quaternion.copy(s.q); dirty = false; } };
 
-  function strikePose({ move, p, hitP }) {
-    const k = samplePose(move.id, p, hitP);
-    if (!k) return;
-    const w = poseWeight(p);
+  let guardW = 0, guardT = 0;   // fighting stance held for a moment after the last blow
+  function fightPose(dt, s) {
+    if (s.strike) {
+      const { move, p, hitP } = s.strike, k = samplePose(move.id, p, hitP);
+      if (!k) return;
+      guardW = Math.max(guardW, poseWeight(p)); guardT = 1.5;   // (a combo starting from the stance does not dip)
+      applyPose(k, guardW);
+      return;
+    }
+    const still = !s.moving && s.onGround && !s.fire && !(s.swing >= 0);
+    guardT -= dt;
+    guardW = Math.max(0, guardW - dt * (!still ? 9 : guardT > 0 ? 0 : 3.5));
+    if (guardW > 0.01) { applyPose(GUARD_POSE, guardW); idleT = 0; }
+  }
+
+  function applyPose(k, w) {
     for (const s of posed) s.q.copy(s.bone.quaternion);
     dirty = true;
     parent.updateWorldMatrix(true, true);
     const standY = footY();                                  // where the feet are when standing
     // turn / somersault the whole body about the hips
     turn.setFromEuler(euler.set(k.pitch, k.yaw, 0));
-    model.quaternion.copy(turn);
-    model.position.copy(pivot).applyQuaternion(turn).negate().add(pivot);
+    body.setFromEuler(euler.set(k.pitch, k.yaw + k.side * w, 0));   // hips and shoulders also turn side-on
+    model.quaternion.copy(body);
+    model.position.copy(pivot).applyQuaternion(body).negate().add(pivot);
     model.updateMatrixWorld(true);
     for (const [limb, bone, child] of CHAINS) {
       if (!B[bone] || !B[child]) continue;
@@ -202,10 +215,10 @@ export async function loadHero(parent) {
       }
     }
 
-    // punch / kick: keyframed full-body pose (fightPoses.js). s.strike = { move, p, hitP }
+    // punch / kick / guard: keyframed full-body pose (fightPoses.js). s.strike = { move, p, hitP }
     model.rotation.set(0, 0, 0);
     model.position.x = model.position.z = 0;
-    if (s.strike && runReady) strikePose(s.strike);
+    if (runReady) fightPose(dt, s);
     if (rHand) {
       gun.visible = fireW > 0.3 && !s.noGun && !s.strike;
       if (gun.visible) {
