@@ -1080,18 +1080,76 @@ function angleLerp(a, b, t) {
   return a + d * t;
 }
 
+// ---------- Save / Load ----------
+// One save slot in localStorage: position, health, coins, bag, weapons, powers, which trees were chopped and rocks smashed.
+const SAVE_KEY = 'owg_save_v1';
+const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
+function saveGame() {
+  if (inSanctum || fading) return false;   // not inside the temple / cave or during a screen fade
+  const trees = [], rocks = [];
+  T.pine.forEach((t, i) => { if (t.cut) trees.push(i); });
+  T.rock.forEach((t, i) => { if (t.broken) rocks.push(i); });
+  const s = {
+    v: 1, time: Date.now(),
+    x: player.x, y: player.y, z: player.z, face: player.face, yaw: cam.yaw,
+    hp, coins, wood, meat, stone, rocksSmashed, treesCut,
+    owned: owned.slice(), slot, eagle: eaglePower, cavePrize: cavePrizeTaken,
+    taken: temples.takenIds(), trees, rocks
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+}
+function loadGame() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+  if (!s || s.v !== 1 || !isFinite(s.x) || !isFinite(s.z)) return false;
+  player.x = s.x; player.z = s.z; player.y = isFinite(s.y) ? s.y : groundAt(s.x, s.z);
+  player.vy = 0; player.face = s.face || 0; cam.yaw = s.yaw || 0;
+  setHp(s.hp > 0 ? s.hp : MAX_HP);
+  setCoins(s.coins | 0);
+  wood = s.wood | 0; woodEl.textContent = 'WOOD: ' + wood;
+  meat = s.meat | 0; meatEl.textContent = 'MEAT: ' + meat;
+  stone = s.stone | 0; stoneEl.textContent = 'STONE: ' + stone;
+  rocksSmashed = s.rocksSmashed | 0; treesCut = s.treesCut | 0;
+  cavePrizeTaken = !!s.cavePrize;
+  // weapons: the pistol (null) first, then everything that was picked up
+  owned.length = 0; owned.push(null);
+  for (const w of s.owned || []) if (w && WEAPONS[w] && !owned.includes(w)) owned.push(w);
+  bagWeapons.textContent = 'WEAPONS: PISTOL' + owned.filter(Boolean).map(w => ', ' + WEAPONS[w].name).join('');
+  equip(Math.max(0, Math.min(s.slot | 0, owned.length - 1)));
+  temples.restore(s.taken || []);
+  if (s.eagle && !eaglePower) {   // the Eagle power, without the pickup fanfare
+    eaglePower = true; sanctum.gain();
+    eagleBtn.style.display = 'block'; bagPowers.textContent = 'POWERS: EAGLE FORM';
+  }
+  // trees that were chopped stay gone, smashed rocks stay smashed
+  for (const i of s.trees || []) if (T.pine[i]) T.pine[i].cut = true;
+  for (const i of s.rocks || []) {
+    const t = T.rock[i]; if (!t) continue;
+    t.broken = true;
+    Mx.compose(P.set(t.x, t.y, t.z), Q.identity(), S.set(0, 0, 0));
+    rockMesh.setMatrixAt(i, Mx);
+  }
+  rockMesh.instanceMatrix.needsUpdate = true;
+  if (treeLOD) treeLOD(player.x, player.z, true);
+  return true;
+}
+
 // ---------- Home screen ----------
-// The world keeps running behind the title; the camera slowly circles the hero until PLAY is pressed.
+// The world keeps running behind the title; the camera slowly circles the hero until PLAY (new game) or LOAD (saved game) is pressed.
 let started = false;
 {
-  const home = document.getElementById('home'), help = document.getElementById('home-help');
+  const home = document.getElementById('home'), help = document.getElementById('home-help'), loadBtn = document.getElementById('home-load');
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
-  tap(document.getElementById('home-play'), () => {
+  loadBtn.style.display = hasSave() ? 'block' : 'none';
+  const begin = useSave => {
     if (started || !heroReady) return;
+    const loaded = useSave && loadGame();
     started = true; home.classList.add('gone'); document.body.classList.remove('home');
-    cam.elev = 0.35; cam.yaw = player.face + Math.PI;
+    cam.elev = 0.35; if (!loaded) cam.yaw = player.face + Math.PI;
     setTimeout(() => { home.style.display = 'none'; }, 700);
-  });
+  };
+  tap(document.getElementById('home-play'), () => begin(false));
+  tap(loadBtn, () => begin(true));
   tap(document.getElementById('home-howto'), () => help.classList.add('open'));
   tap(document.getElementById('help-close'), () => help.classList.remove('open'));
 }
@@ -1104,11 +1162,24 @@ let paused = false;
   const setPause = on => {
     if (on && !started) return;
     paused = on; pPanel.classList.toggle('open', on);
+    if (on) { document.getElementById('exit-box').style.display = 'none'; document.getElementById('pause-main').style.display = 'flex'; }
     if (!on) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; }
   };
   tap(pBtn, () => setPause(true));
   tap(document.getElementById('pause-resume'), () => setPause(false));
-  tap(document.getElementById('pause-restart'), () => location.reload());
+  const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
+  const flash = (el, txt, ms = 1600) => { const old = el.dataset.t || (el.dataset.t = el.textContent); el.textContent = txt; clearTimeout(el._to); el._to = setTimeout(() => { el.textContent = old; }, ms); };
+  const doSave = btn => { const ok = saveGame(); flash(btn, ok ? 'SAVED \u2713' : "CAN'T SAVE HERE"); return ok; };
+  async function exitGame() {   // closes the Android app; in a browser it goes back to the title screen
+    try { const { App } = await import('@capacitor/app'); await App.exitApp(); return; } catch (e) { /* not running inside the app */ }
+    try { window.close(); } catch (e) {}
+    location.reload();
+  }
+  tap(saveBtn, () => doSave(saveBtn));
+  tap(document.getElementById('pause-exit'), () => { pauseMain.style.display = 'none'; exitBox.style.display = 'flex'; });
+  tap(document.getElementById('exit-back'), () => { exitBox.style.display = 'none'; pauseMain.style.display = 'flex'; });
+  tap(document.getElementById('exit-save'), () => { if (doSave(document.getElementById('exit-save'))) setTimeout(exitGame, 500); });
+  tap(document.getElementById('exit-now'), exitGame);
   document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
   addEventListener('keydown', e => { if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused); });
 }

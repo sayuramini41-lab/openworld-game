@@ -68,6 +68,8 @@ export function addTemples(scene, sites) {
 
   let spin = 0;
   return {
+    takenIds() { return pickups.filter(p => p.taken).map(p => p.id); },                       // for saving
+    restore(ids) { for (const p of pickups) if (ids.includes(p.id)) { p.taken = true; p.weapon.visible = false; p.ring.visible = false; } },
     // returns the id of a weapon the player has just picked up, or null
     update(dt, player) {
       spin += dt;

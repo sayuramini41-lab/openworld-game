@@ -78,9 +78,6 @@
     #pause-panel { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(8,12,22,.78); align-items: center; justify-content: center; flex-direction: column; }
     #pause-panel.open { display: flex; }
     #pause-title { font: bold clamp(30px, 8vw, 54px) Georgia, serif; letter-spacing: .2em; color: #f6dc9b; text-shadow: 0 3px 0 #7a4a12, 0 4px 14px #000; margin: 0 0 18px; }
-    .pause-btn { display: block; width: min(62vw, 270px); margin: 9px auto; padding: 13px 0; border-radius: 22px / 26px; border: 4px solid #8a4a0a; border-top-color: #b8650f; background: linear-gradient(to bottom, #f59a0b, #fbc10e); color: #fff; font: bold 22px sans-serif; letter-spacing: .08em; text-shadow: 0 2px 0 rgba(120,60,0,.55); box-shadow: 0 4px 0 #6b3606, 0 6px 12px rgba(0,0,0,.6); touch-action: none; cursor: pointer; }
-    .pause-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #6b3606; filter: brightness(1.1); }
-    .pause-btn.alt { background: linear-gradient(to bottom, #e8e8ee, #b9bcc8); border-color: #555a68; color: #1c2029; text-shadow: none; box-shadow: 0 4px 0 #3a3e4a, 0 6px 12px rgba(0,0,0,.6); }
     /* ---------- mobile HUD: everything scales from one unit (--p = 1px of a 1672x941 layout) ---------- */
     :root { --p: max(.34px, min(calc(100vw / 1672), calc(100vh / 941))); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
     @supports (height: 100dvh) { :root { --p: max(.34px, min(calc(100vw / 1672), calc(100dvh / 941))); } }
@@ -147,9 +144,19 @@
       .home-btn.alt { padding: 7px 0; font-size: 13px; }
       #home-ver { display: none; }
       #bag-box { max-height: 90vh; overflow: auto; }
-      .pause-btn { padding: 9px 0; font-size: 18px; margin: 6px auto; }
+      .pause-btn { padding: 9px 0; font-size: 17px; margin: 5px auto; }
+      #exit-q { font-size: 14px; margin-bottom: 4px; }
       #pause-title { margin-bottom: 8px; }
     }
+    .pause-col { display: flex; flex-direction: column; align-items: center; }
+    #exit-q { color: #f6dc9b; font: bold 18px Georgia, serif; letter-spacing: .12em; margin-bottom: 8px; text-shadow: 0 2px 6px #000; }
+    .pause-btn { --clip: polygon(7% 0, 93% 0, 100% 50%, 93% 100%, 7% 100%, 0 50%); position: relative; isolation: isolate; display: block; width: min(62vw, 280px); margin: 7px auto; padding: 13px 0; border: 0; background: #0d111b; clip-path: var(--clip); color: #fff; font: bold 22px sans-serif; letter-spacing: .12em; text-shadow: 0 2px 0 rgba(0,0,0,.4); touch-action: none; cursor: pointer; }
+    .pause-btn::before { content: ''; position: absolute; inset: 4px; clip-path: var(--clip); background: var(--g); z-index: -1; }
+    .pause-btn.green { --g: linear-gradient(#41e583, #14b058); }
+    .pause-btn.yellow { --g: linear-gradient(#f5e26c, #d4b52a); }
+    .pause-btn.red { --g: linear-gradient(#ff6e60, #d62a1f); }
+    .pause-btn.grey { --g: linear-gradient(#eceef4, #b6bac8); color: #1c2029; text-shadow: none; }
+    .pause-btn:active { filter: brightness(1.2); transform: scale(.97); }
   </style>
   <link rel="preload" href="./models/hero.glb" as="fetch" crossorigin fetchpriority="high">
   <link rel="preload" href="./models/mango_tree.glb" as="fetch" crossorigin fetchpriority="high">
@@ -171,6 +178,7 @@
     <h1 id="home-title">OPEN<span>WORLD</span></h1>
     <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>
     <button class="home-btn" id="home-play">PLAY</button>
+    <button class="home-btn" id="home-load" style="display:none">LOAD</button>
     <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
     <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0<br>Sky Island: Fantasy Island by xCosmic_Void, CC BY 4.0<br>Japanese Temple by Jainesh Pathak, CC BY 4.0</div>
     <div id="home-help"><div id="help-box">
@@ -232,8 +240,17 @@
   <button id="btn-pause" class="ui" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="5" height="18" rx="1"/><rect x="14" y="3" width="5" height="18" rx="1"/></svg></button>
   <div id="pause-panel" class="ui">
     <h2 id="pause-title">PAUSED</h2>
-    <button class="pause-btn" id="pause-resume">RESUME</button>
-    <button class="pause-btn alt" id="pause-restart">RESTART</button>
+    <div id="pause-main" class="pause-col">
+      <button class="pause-btn green" id="pause-resume">RESUME</button>
+      <button class="pause-btn yellow" id="pause-save">SAVE</button>
+      <button class="pause-btn red" id="pause-exit">EXIT</button>
+    </div>
+    <div id="exit-box" class="pause-col" style="display:none">
+      <div id="exit-q">SAVE BEFORE YOU EXIT?</div>
+      <button class="pause-btn yellow" id="exit-save">SAVE &amp; EXIT</button>
+      <button class="pause-btn red" id="exit-now">EXIT</button>
+      <button class="pause-btn grey" id="exit-back">BACK</button>
+    </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
