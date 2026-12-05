@@ -6,6 +6,11 @@ if ! grep -q screenOrientation "$MANIFEST"; then
   sed -i 's|android:name=".MainActivity"|android:name=".MainActivity" android:screenOrientation="sensorLandscape"|' "$MANIFEST"
 fi
 
+# co-op: lets the WebView see which network it is on when it connects two phones
+if ! grep -q ACCESS_NETWORK_STATE "$MANIFEST"; then
+  sed -i 's|</manifest>|    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n</manifest>|' "$MANIFEST"
+fi
+
 JAVA_FILE=$(find android/app/src/main/java -name MainActivity.java | head -n1)
 PKG=$(grep -m1 '^package ' "$JAVA_FILE" | sed 's/package \(.*\);/\1/')
 cat > "$JAVA_FILE" <<JAVA

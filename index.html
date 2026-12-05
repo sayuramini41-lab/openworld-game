@@ -197,6 +197,32 @@
     .detail-row span { flex: 1; } .detail-row b { color: #fff; text-align: right; }
     body.home #btn-hero, body.home #stamina, body.home #level-toast { visibility: hidden; }
 
+    /* ---------- co-op ---------- */
+    #coop-panel { display: none; position: fixed; inset: 0; z-index: 70; background: rgba(8,12,22,.92); justify-content: center; align-items: flex-start; padding-top: calc(8px + env(safe-area-inset-top)); color: #fff; font: 14px sans-serif; }
+    #coop-panel.open { display: flex; }
+    #coop-box { width: min(90vw, 400px); max-height: 94vh; overflow-y: auto; touch-action: pan-y; box-sizing: border-box; padding: 10px 16px; border-radius: 18px; background: rgba(32,26,20,.96); border: 2px solid #c9a46a; box-shadow: 0 0 24px #000; text-align: center; }
+    #coop-head { display: flex; align-items: center; justify-content: space-between; }
+    #coop-head h3 { margin: 0; font: bold 18px Georgia, serif; letter-spacing: 3px; color: #f0d9a8; }
+    #coop-panel button { border-radius: 10px; border: 2px solid rgba(255,255,255,.35); background: #2b3550; color: #fff; font: bold 14px sans-serif; padding: 8px 14px; cursor: pointer; touch-action: manipulation; }
+    #coop-panel button:active { filter: brightness(1.3); }
+    #coop-panel button:disabled { opacity: .35; }
+    #coop-panel .coop-line { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: bold; color: #f0d9a8; }
+    .coop-line span { width: 48px; text-align: left; }
+    .coop-line input { flex: 1; min-width: 0; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 2px solid #f2b824; background: #0d111b; color: #fff; font: bold 18px sans-serif; text-align: center; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+    #coop-code { text-transform: uppercase; letter-spacing: .3em; }
+    #coop-panel .coop-big { display: block; width: 100%; margin: 8px 0; padding: 10px; border-color: #f2b824; color: #ffe9b0; letter-spacing: .15em; }
+    #coop-panel .coop-big.leave { border-color: #ff8a80; color: #ffd0cc; }
+    #coop-join { border-color: #55b8ff !important; }
+    #coop-room { display: none; }
+    #coop-roomcode { font: bold 34px monospace; letter-spacing: .35em; color: #ffd84a; margin: 4px 0 0; user-select: text; -webkit-user-select: text; }
+    #coop-hint { margin: 2px 0 6px; font-size: 11px; color: #cfc8b8; }
+    .coop-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; padding: 4px 6px 4px 12px; border-radius: 10px; background: rgba(255,255,255,.08); text-align: left; }
+    .coop-row b { color: #9ff0ff; } .coop-row small { flex: 1; color: #cfc8b8; }
+    .coop-empty { margin: 6px; color: #b9b2a4; }
+    #coop-status { margin: 4px 0 0; min-height: 1.2em; color: #ffb4a0; font-weight: bold; font-size: 12px; }
+    #coop-pill { position: fixed; left: calc(75 * var(--p) + var(--sl)); top: calc(38 * var(--p) + var(--st) + max(80px, calc(240 * var(--p))) + 8px); color: #9ff0ff; font: bold 11px sans-serif; text-shadow: 0 0 4px #000, 0 0 2px #000; pointer-events: none; z-index: 6; }
+    body.home #coop-pill { visibility: hidden; }
+
     /* short landscape phones: compact home / panels */
     @media (max-height: 460px) {
       #home-title { font-size: clamp(30px, 13vh, 70px); }
@@ -216,6 +242,7 @@
     .pause-btn.green { --g: linear-gradient(#41e583, #14b058); }
     .pause-btn.yellow { --g: linear-gradient(#f5e26c, #d4b52a); }
     .pause-btn.red { --g: linear-gradient(#ff6e60, #d62a1f); }
+    .pause-btn.blue { --g: linear-gradient(#55b8ff, #1f6fe0); }
     .pause-btn.grey { --g: linear-gradient(#eceef4, #b6bac8); color: #1c2029; text-shadow: none; }
     .pause-btn:active { filter: brightness(1.2); transform: scale(.97); }
   </style>
@@ -241,6 +268,7 @@
     <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>
     <button class="home-btn" id="home-play">PLAY</button>
     <button class="home-btn" id="home-load" style="display:none">LOAD</button>
+    <button class="home-btn alt" id="home-coop">CO-OP</button>
     <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
     <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0<br>Sky Island: Fantasy Island by xCosmic_Void, CC BY 4.0<br>Japanese Temple by Jainesh Pathak, CC BY 4.0<br>Lion by kenchoo, Chinese lion statue by pearrabi, CC BY 4.0<br>Flowers: Garden Flower by raguramkgr, Flowers Lib by Vish4More, CC BY 4.0</div>
     <div id="load-panel"><div id="load-box">
@@ -263,6 +291,7 @@
       <p><b>Bag</b> &ndash; wood, meat, stone and your powers. <b>Map</b> &ndash; tap the minimap.</p>
       <p><b>Save / Load</b> &ndash; pause, then SAVE: every save gets its own name (001, 002, 003 &hellip; or type one). LOAD on the title screen lists them; DELETE (tap twice) removes one.</p>
       <p><b>Level</b> &ndash; hunting, fighting, chopping and exploring give XP (level 1&ndash;100). Tap the <b>Lv</b> badge and spend 3 points per level on Strength, Defense, Agility, Vitality, Stamina and Mastery. Running uses stamina.</p>
+      <p><b>Co-op</b> &ndash; up to 4 players on the internet. CO-OP (title screen or pause) &rarr; CREATE ROOM and give friends the 5-letter code; they type it and press JOIN. Friends show as blue dots on the map, and GO TO jumps next to one. The host must keep the game open. Animals, enemies and items are still separate on each phone.</p>
       <p><b>+ button</b> &ndash; change the hero's clothes (Akatsuki coat, Japanese, Military). Your choice is remembered.</p>
       <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
     </div></div></div>
@@ -320,6 +349,7 @@
     <div id="pause-main" class="pause-col">
       <button class="pause-btn green" id="pause-resume">RESUME</button>
       <button class="pause-btn yellow" id="pause-save">SAVE</button>
+      <button class="pause-btn blue" id="pause-coop">CO-OP</button>
       <button class="pause-btn red" id="pause-exit">EXIT</button>
     </div>
     <div id="save-box" class="pause-col" style="display:none">
@@ -333,6 +363,24 @@
       <button class="pause-btn yellow" id="exit-save">SAVE &amp; EXIT</button>
       <button class="pause-btn red" id="exit-now">EXIT</button>
       <button class="pause-btn grey" id="exit-back">BACK</button>
+    </div>
+  </div>
+  <div id="coop-pill"></div>
+  <div id="coop-panel" class="ui">
+    <div id="coop-box">
+      <div id="coop-head"><h3>CO-OP</h3><button id="coop-back">BACK</button></div>
+      <div id="coop-setup">
+        <label class="coop-line"><span>NAME</span><input id="coop-name" type="text" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+        <button class="coop-big" id="coop-create">CREATE ROOM</button>
+        <div class="coop-line"><span>CODE</span><input id="coop-code" type="text" maxlength="5" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-label="Room code"><button id="coop-join">JOIN</button></div>
+      </div>
+      <div id="coop-room">
+        <div id="coop-roomcode"></div>
+        <p id="coop-hint"></p>
+        <div id="coop-list"></div>
+        <button class="coop-big leave" id="coop-leave">LEAVE ROOM</button>
+      </div>
+      <p id="coop-status"></p>
     </div>
   </div>
   <script type="module" src="/src/main.js"></script>

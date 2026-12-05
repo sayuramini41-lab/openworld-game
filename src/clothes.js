@@ -45,7 +45,7 @@ function floats(attr, n) {
   return new THREE.BufferAttribute(out, n);
 }
 
-export function createWardrobe(rig) {
+export function createWardrobe(rig, { remember = true } = {}) {   // remember: false for friends in co-op
   const hero = rig.model.parent, model = rig.model, bones = rig.bones;
   const heroMeshes = []; model.traverse(o => { if (o.isSkinnedMesh) heroMeshes.push(o); });
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -193,7 +193,7 @@ export function createWardrobe(rig) {
     const hidden = new Set(o.hide || []);
     for (const m of heroMeshes) m.visible = !hidden.has(m.userData.part);
     current = o.id;
-    try { localStorage.setItem('owg_outfit', o.id); } catch (e) { /* private mode */ }
+    if (remember) try { localStorage.setItem('owg_outfit', o.id); } catch (e) { /* private mode */ }
   }
 
   async function wear(id) {

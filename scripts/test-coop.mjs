@@ -1,0 +1,32 @@
+// node scripts/test-coop.mjs : room codes, checking of other players' messages, smoothing of their movement
+import assert from 'node:assert/strict';
+import { makeCode, cleanCode, cleanName, cleanState, createTrack, CODE_LEN, DELAY } from '../src/netState.js';
+
+for (let i = 0; i < 200; i++) { const c = makeCode(); assert.equal(c.length, CODE_LEN); assert.equal(cleanCode(c), c); assert.ok(!/[01OIL]/.test(c)); }
+assert.equal(cleanCode(' k7-m2q '), 'K7M2Q');
+assert.equal(cleanCode('abc'), 'ABC');
+assert.equal(cleanName('  <b>Kasun</b>  '), 'bKasun/b');
+assert.equal(cleanName(''), 'PLAYER');
+assert.equal(cleanName(null), 'PLAYER');
+assert.equal(Array.from(cleanName('x'.repeat(50))).length, 12);
+assert.equal(cleanName('කසුන්'), 'කසුන්');
+
+assert.equal(cleanState(null), null);
+assert.equal(cleanState({ x: 1, y: 2 }), null);
+assert.equal(cleanState({ x: NaN, y: 0, z: 0 }), null);
+const bad = cleanState({ x: 1e99, y: 0, z: 0, speed: 1e9, level: 'x', outfit: '../../x', weapon: {}, strike: ['<', 1, 1], zone: 9, swing: 7 });
+assert.deepEqual([bad.x, bad.speed, bad.level, bad.outfit, bad.weapon, bad.strike, bad.zone, bad.swing], [1e5, 80, 1, 'default', null, null, 2, 1]);
+const ok = cleanState({ x: 1.234, y: 2, z: 3, face: 1, speed: 8, flags: 65, zone: 0, level: 12, outfit: 'akatsuki', weapon: 'katana', strike: ['jab', 0.5, 0.4], bites: 2 });
+assert.deepEqual([ok.x, ok.level, ok.outfit, ok.weapon, ok.strike, ok.bites], [1.23, 12, 'akatsuki', 'katana', ['jab', 0.5, 0.4], 2]);
+assert.deepEqual(cleanState(ok), ok);
+
+const t = createTrack(), at = (x, face = 0, zone = 0) => cleanState({ x, y: 0, z: 0, face, zone });
+assert.equal(t.sample(0), null);
+t.push(at(0, 3.1), 1000); t.push(at(2, -3.1), 1100);
+const mid = t.sample(1050 + DELAY);
+assert.ok(Math.abs(mid.x - 1) < 1e-9);
+assert.ok(Math.abs(Math.abs(mid.face) - Math.PI) < 0.02, 'turns the short way round');
+assert.equal(t.sample(5000).x, 2);
+t.push(at(500), 1200);
+assert.equal(t.sample(1150 + DELAY).x, 500, 'teleports are not glided over');
+console.log('co-op tests ok');

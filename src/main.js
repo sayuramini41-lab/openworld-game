@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter, DARK, isDark } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
+import { addCoop } from './coop.js';
+import { FLAG } from './netState.js';
 import { createWardrobe, OUTFITS } from './clothes.js';
 import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R, FLAT_R } from './sites.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
@@ -232,7 +234,7 @@ const sanctum = addSanctum(scene);
 const cave = addCave(scene, WF_PLAN, groundAt);   // hidden cave behind the waterfall
 let curRoom = SANCT;                              // the indoor room the player is in: SANCT or CAVE
 loadEagle(scene).then(e => { eagle = e; }).catch(e => console.warn('eagle model failed', e));
-let lionPower = false, lionForm = false, lion = null, biteCd = 0, bite = null;
+let lionPower = false, lionForm = false, lion = null, biteCd = 0, bite = null, pounces = 0;
 loadLion(scene).then(l => { lion = l; if (lionForm) l.show(true); }).catch(e => console.warn('lion model failed', e));
 const lionBtn = document.getElementById('btn-lion');
 const fadeEl = document.getElementById('fade'), eagleBtn = document.getElementById('btn-eagle');
@@ -276,7 +278,7 @@ function lionAttack() {
     if (d < bd) { bd = d; best = a; }
   }
   if (best) player.face = Math.atan2(best.x - player.x, best.z - player.z);
-  bite = { t: 0.2, target: best };
+  bite = { t: 0.2, target: best }; pounces++;
   lion.attack();
 }
 function lionStep(dt) {
@@ -1047,7 +1049,20 @@ function drawMinimap() {
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) { mm.strokeStyle = '#fff'; mm.lineWidth = 2; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 6, 0, 6.283); mm.stroke(); }
   }
+  for (const f of friendsOnMap()) {
+    const dx = (f.x - player.x) * k, dz = (f.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    let x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    const d = Math.hypot(x, y), rim = MM / 2 - 6;
+    if (d > rim) { x *= rim / d; y *= rim / d; }
+    mm.fillStyle = '#3ff0ff'; mm.strokeStyle = '#000'; mm.lineWidth = 1.5;
+    mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 4.5, 0, 6.283); mm.fill(); mm.stroke();
+  }
   drawArrow(mm, MM / 2, MM / 2, 0, 7);
+}
+// co-op friends who are out in the open world
+function friendsOnMap() {
+  return coop.friends().filter(f => f.state && (f.state.flags & FLAG.playing) && f.state.zone === 0).map(f => ({ name: f.name, x: f.state.x, z: f.state.z }));
 }
 // little green crocodile marker for the maps
 function drawCrocIcon(c, x, y, k) {
@@ -1138,6 +1153,13 @@ function drawBigMap() {
     bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center';
     bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText('Sky Island', x, y - 15);
     bm.fillStyle = '#fff'; bm.fillText('Sky Island', x, y - 15);
+  }
+  for (const f of friendsOnMap()) {
+    const x = (f.x + HALF) / WORLD * BM, y = (f.z + HALF) / WORLD * BM;
+    bm.fillStyle = '#3ff0ff'; bm.strokeStyle = '#000'; bm.lineWidth = 2; bm.beginPath(); bm.arc(x, y, 7, 0, 6.283); bm.fill(); bm.stroke();
+    bm.font = 'bold 13px sans-serif'; bm.textAlign = 'center'; bm.lineJoin = 'round';
+    bm.lineWidth = 4; bm.strokeStyle = 'rgba(0,0,0,.75)'; bm.strokeText(f.name, x, y - 12);
+    bm.fillStyle = '#9ff0ff'; bm.fillText(f.name, x, y - 12);
   }
   drawArrow(bm, px, pz, -cam.yaw, 11);
 }
@@ -1287,7 +1309,7 @@ let started = false;
 }
 
 // ---------- Pause / Resume ----------
-let paused = false;
+let paused = false, resume = () => {};
 {
   const pBtn = document.getElementById('btn-pause'), pPanel = document.getElementById('pause-panel');
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
@@ -1309,6 +1331,7 @@ let paused = false;
     heroUi.render(); heroUi.panel.classList.add('open');
   });
   document.getElementById('hero-close').addEventListener('click', () => setPause(false));
+  resume = () => setPause(false);
   tap(document.getElementById('pause-resume'), () => setPause(false));
   const flash = (el, txt, ms = 1600) => { const old = el.dataset.t || (el.dataset.t = el.textContent); el.textContent = txt; clearTimeout(el._to); el._to = setTimeout(() => { el.textContent = old; }, ms); };
   // SAVE and SAVE & EXIT both ask for a name first; the next number is already filled in
@@ -1347,6 +1370,29 @@ let paused = false;
   addEventListener('keydown', e => { if (e.target !== saveName && (e.code === 'Escape' || e.code === 'KeyP')) setPause(!paused); });
 }
 
+// ---------- Co-op ----------
+const motion = { moving: false, speed: 0, fire: false };
+const zone = () => (inSanctum ? (curRoom === CAVE ? 2 : 1) : 0);   // friends only see each other in the same place
+const coop = addCoop(scene, {
+  keepNativeTouch, say,
+  tap: (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); },
+  state() {   // what the friends are told about this player
+    const moving = motion.moving && !paused;
+    const flags = (moving ? FLAG.move : 0) | (running ? FLAG.run : 0) | (player.onGround ? FLAG.ground : 0) | (eagleForm ? FLAG.eagle : 0) |
+      (lionForm ? FLAG.lion : 0) | (motion.fire && !paused ? FLAG.fire : 0) | (started ? FLAG.playing : 0);
+    return {
+      x: player.x, y: player.y, z: player.z, face: player.face, vy: paused ? 0 : player.vy, speed: moving ? motion.speed : 0, flags, zone: zone(),
+      level: rpg.level, outfit: wardrobe ? wardrobe.current : 'default', weapon: owned[slot] || null, swing: swingT,
+      strike: striker.active ? [striker.move.id, striker.p, striker.hitP] : null, bites: pounces
+    };
+  },
+  canGo: () => started && !inSanctum && !fading,
+  goTo(x, y, z) {   // jump next to a friend
+    resume();
+    teleport(() => { player.x = x + 0.8; player.z = z + 0.8; player.y = Math.max(y, groundAt(player.x, player.z), 0.2); player.vy = 0; });
+  }
+});
+
 function tick(now) {
   if (paused) { last = now; requestAnimationFrame(tick); return; }
   const dt = Math.min((now - last) / 1000, 0.05);
@@ -1366,6 +1412,7 @@ function tick(now) {
   const fireOn = input.fire && !eagleForm && !lionForm && !inSanctum && !fading && !striker.active;
   if (fading) { mx = 0; mz = 0; }
   const moving = !fading && !striker.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
+  motion.moving = moving; motion.speed = moving ? speed * Math.min(1, Math.hypot(vx, vz)) : 0; motion.fire = fireOn;
 
   if (moving) {
     const step = speed * dt;
@@ -1567,6 +1614,7 @@ function tick(now) {
   }
 
   if (heldMesh) { heldMesh.visible = !striker.active; holdWeapon(heldMesh, hero, rig, weaponId, swingT); }
+  coop.update(dt, zone(), camera);
 
   const orbit = Math.max(ELEV_LOW, cam.elev), ce = Math.cos(orbit), se = Math.sin(orbit);
   const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : lionForm ? 1.15 : 1) * (inSanctum ? 0.8 : 1);
