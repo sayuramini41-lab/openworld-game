@@ -1058,7 +1058,25 @@ let started = false;
   tap(document.getElementById('help-close'), () => help.classList.remove('open'));
 }
 
+// ---------- Pause / Resume ----------
+let paused = false;
+{
+  const pBtn = document.getElementById('btn-pause'), pPanel = document.getElementById('pause-panel');
+  const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
+  const setPause = on => {
+    if (on && !started) return;
+    paused = on; pPanel.classList.toggle('open', on);
+    if (!on) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; }
+  };
+  tap(pBtn, () => setPause(true));
+  tap(document.getElementById('pause-resume'), () => setPause(false));
+  tap(document.getElementById('pause-restart'), () => location.reload());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
+  addEventListener('keydown', e => { if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused); });
+}
+
 function tick(now) {
+  if (paused) { last = now; requestAnimationFrame(tick); return; }
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (!started) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; cam.yaw += dt * 0.15; cam.elev = 0.22; }
