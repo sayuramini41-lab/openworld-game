@@ -1,16 +1,16 @@
 // Co-op: the CO-OP panel (make a room / join with its code / friends list) and the glue between network and world.
-import { createNet, SIGNAL_URL } from './net.js';
+import { createNet } from './net.js';
+import { SERVERS } from './signal.js';
 import { createRemotes } from './remote.js';
 import { cleanCode, CODE_LEN, FLAG, MAX_PLAYERS } from './netState.js';
 
 const WHY = {
   offline: 'NO CONNECTION  -  CHECK YOUR INTERNET',
-  noroom: 'ROOM NOT FOUND  -  CHECK THE CODE',
   full: 'THAT ROOM IS FULL',
   version: 'DIFFERENT GAME VERSIONS  -  UPDATE BOTH PHONES',
   failed: "COULDN'T CONNECT  -  TRY AGAIN",
-  noanswer: "THE HOST DIDN'T ANSWER  -  HOST MUST KEEP THE GAME ON SCREEN",
-  blocked: "THE TWO PHONES COULDN'T REACH EACH OTHER ON THESE NETWORKS",
+  noanswer: 'NO ANSWER  -  CHECK THE CODE. THE HOST MUST SHOW "ROOM IS ONLINE"',
+  blocked: "THE HOST ANSWERED BUT THE CONNECTION FAILED  -  TRY AGAIN",
   hostleft: 'THE HOST CLOSED THE ROOM',
   lost: 'CONNECTION TO THE HOST WAS LOST'
 };
@@ -32,11 +32,10 @@ export function addCoop(scene, game) {
     },
     state(id, s) { remotes.push(id, s); },
     server() { render(); },
-    stage(name) { status.textContent = name === 'asking' ? 'ASKING THE HOST...' : 'HOST ANSWERED, LINKING...'; },
+    stage(name) { status.textContent = { asking: 'ASKING THE HOST...', linking: 'HOST ANSWERED, CONNECTING DIRECTLY...', relay: 'NO DIRECT PATH, USING THE RELAY SERVER...' }[name]; },
     joining() { status.textContent = 'A FRIEND IS CONNECTING...'; game.say('A FRIEND IS CONNECTING...', 2.2); },
-    refused(report) { status.textContent = "A FRIEND COULDN'T CONNECT  [" + report + ']'; game.say("A FRIEND COULDN'T CONNECT", 3); },
     closed(reason) { cleared(); status.textContent = WHY[reason] || WHY.lost; game.say(WHY[reason] || WHY.lost, 3.5); }
-  }, window.OWG_SIGNAL || SIGNAL_URL);
+  }, window.OWG_SERVERS || SERVERS);
 
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private mode */ } return ''; };
   nameIn.value = store('owg_name');
@@ -52,11 +51,12 @@ export function addCoop(scene, game) {
     $('coop-roomcode').textContent = net.code;
     const server = $('coop-server');
     server.style.display = net.role === 'host' ? 'block' : 'none';
-    server.textContent = net.server === 'online' ? '\u25cf ROOM IS ONLINE' : '\u25cb CHECKING THE SERVER...';
+    const list = net.servers.map(x => x.name + (x.online ? ' \u2713' : ' \u2026')).join('   ');
+    server.textContent = (net.server === 'online' ? '\u25cf ROOM IS ONLINE' : '\u25cb CHECKING THE SERVERS...') + '   [ ' + list + ' ]';
     server.classList.toggle('ok', net.server === 'online');
     $('coop-hint').textContent = net.role === 'host'
       ? 'GIVE THIS CODE TO YOUR FRIENDS. KEEP THE GAME OPEN: YOUR PHONE IS THE HOST.'
-      : 'CONNECTED. PRESS BACK, THEN PLAY.';
+      : 'CONNECTED' + (net.relay ? ' THROUGH THE RELAY SERVER' : '') + '. PRESS BACK, THEN PLAY.';
     friends();
   }
   const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };

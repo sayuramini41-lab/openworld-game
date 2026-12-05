@@ -1,5 +1,6 @@
 // node scripts/test-coop.mjs : room codes, checking of other players' messages, smoothing of their movement
 import assert from 'node:assert/strict';
+import { createParser, publishPacket, connectPacket } from '../src/mqtt.js';
 import { makeCode, cleanCode, cleanName, cleanState, createTrack, candidateKind, linkReport, CODE_LEN, DELAY } from '../src/netState.js';
 
 for (let i = 0; i < 200; i++) { const c = makeCode(); assert.equal(c.length, CODE_LEN); assert.equal(cleanCode(c), c); assert.ok(!/[01OIL]/.test(c)); }
@@ -35,4 +36,11 @@ assert.equal(candidateKind('candidate:2 1 udp 1686 112.1.2.3 5000 typ srflx radd
 assert.equal(candidateKind('candidate:3 1 udp 41 1.2.3.4 5000 typ relay'), 'R');
 assert.equal(candidateKind(undefined), '');
 assert.equal(linkReport(new Set(['P', 'L']), new Set(), 'failed'), 'ME LP  /  OTHER -  /  FAILED');
+// MQTT packets: long ones, split anywhere, several at once
+const got = [], parse = createParser(p => got.push(p));
+const bytes = new Uint8Array([0x20, 2, 0, 0, ...publishPacket('a/b', new Uint8Array(300).fill(7)), ...publishPacket('c', new Uint8Array([1, 2]))]);
+for (let i = 0; i < bytes.length; i += 7) parse(bytes.slice(i, i + 7));
+assert.deepEqual(got.map(p => p.type), ['connack', 'publish', 'publish']);
+assert.deepEqual([got[1].topic, got[1].payload.length, got[2].topic, [...got[2].payload]], ['a/b', 300, 'c', [1, 2]]);
+assert.deepEqual([...connectPacket('x')], [0x10, 13, 0, 4, 77, 81, 84, 84, 4, 2, 0, 60, 0, 1, 120]);
 console.log('co-op tests ok');

@@ -46,7 +46,9 @@ export function createTrack() {
     get latest() { return q.length ? q[q.length - 1].s : null; },
     sample(now) {
       if (!q.length) return null;
-      const at = now - DELAY;
+      // further behind when messages come further apart (through a relay)
+      const gap = q.length > 4 ? (q[q.length - 1].t - q[0].t) / (q.length - 1) : 0;
+      const at = now - Math.max(DELAY, Math.min(600, gap * 1.6));
       let i = q.length - 1;
       while (i > 0 && q[i].t > at) i--;
       const a = q[i], b = q[i + 1];

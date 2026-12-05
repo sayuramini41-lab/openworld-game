@@ -1,10 +1,10 @@
-// Co-op networking. The host's phone is the game server: every guest keeps one direct WebRTC connection to it, and
-// the host passes each player's movements on to the others. The two phones find each other through the free public
-// PeerJS signalling server (only the room code and the connection set-up go through it), spoken here directly.
+// Co-op networking. The host's phone is the game server: every guest has one connection to it, and the host passes
+// each player's movements on to the others. The connection is direct (WebRTC) when the two networks allow it;
+// otherwise the same messages travel, encrypted, through the public message servers that introduced the phones.
 import { PROTO, MAX_PLAYERS, makeCode, cleanCode, cleanName, cleanState, candidateKind, linkReport } from './netState.js';
 import { TURN, TURN_API } from './netConfig.js';
+import { signalling, SERVERS } from './signal.js';
 
-export const SIGNAL_URL = 'wss://0.peerjs.com/peerjs';
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, ...TURN];
 let relays = [];      // fetched from TURN_API before the first connection
 async function fetchRelays() {
@@ -17,64 +17,19 @@ async function fetchRelays() {
 }
 const ROOM = 'owg-room-';
 const JOIN_TIMEOUT = 45000, RESEND = 4000, SILENT = 30000, PENDING = 60000, MAX_MSG = 4000;
+const DIRECT_WAIT = 8000, RELAY_EVERY = 180;      // how long to try directly; time between movements when relayed
 const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join('');
 const fail = reason => Object.assign(new Error(reason), { reason });
 
-// one connection to the signalling server under the name `id`; reconnects by itself until close().
-// Every few seconds it sends a message to itself: when that comes back, the server really is passing messages on.
-// status(): 'connecting' -> 'online' (own message came back)
-function signalling(url, id, onMessage, onStatus = () => {}) {
-  const token = random(12);
-  let ws = null, closed = false, retry = null, opened, refused, echoed = 0, state = 'connecting';
-  const ready = new Promise((res, rej) => { opened = res; refused = rej; });
-  const status = s => { if (s !== state && !closed) { state = s; onStatus(s); } };
-  const check = () => { send({ type: 'HEARTBEAT' }); send({ type: 'CANDIDATE', dst: id, payload: { echo: 1 } }); };
-  const beat = setInterval(() => {
-    // it used to answer and has stopped: the connection died without telling us (app in the background, network change)
-    if (echoed && ws && ws.readyState === 1 && Date.now() - echoed > 16000) revive(); else check();
-  }, 5000);
-  const giveUp = setTimeout(() => refused(fail('offline')), 12000);
-  function connect() {
-    if (closed) return;
-    clearTimeout(retry); retry = null;
-    try { ws = new WebSocket(`${url}?key=peerjs&id=${id}&token=${token}&version=1.5.4`); }
-    catch (e) { refused(fail('offline')); return; }
-    const mine = ws;
-    ws.onopen = () => { if (ws === mine) check(); };
-    ws.onmessage = e => {
-      if (ws !== mine) return;
-      let m; try { m = JSON.parse(e.data); } catch (err) { return; }
-      if (m.type === 'OPEN') { clearTimeout(giveUp); opened(); check(); }
-      else if (m.type === 'ID-TAKEN') { clearTimeout(giveUp); refused(fail('taken')); }
-      else if (m.type === 'ERROR') { clearTimeout(giveUp); refused(fail('offline')); }
-      else if (m.src === id) { if (m.payload?.echo) { echoed = Date.now(); status('online'); } }
-      else onMessage(m);
-    };
-    ws.onclose = () => { if (!closed && ws === mine && !retry) { status('connecting'); retry = setTimeout(connect, 2500); } };
-    ws.onerror = () => {};
-  }
-  // drop the current socket, dead or not, and open a fresh one under the same name
-  function revive() {
-    if (closed) return;
-    const old = ws; ws = null; echoed = 0; status('connecting');
-    if (old) try { old.close(); } catch (e) { /* already gone */ }
-    connect();
-  }
-  function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
-  connect();
-  return {
-    ready, send, revive,
-    get state() { return state; },
-    close() { closed = true; clearInterval(beat); clearTimeout(giveUp); clearTimeout(retry); if (ws) ws.close(); }
-  };
-}
-
-// one WebRTC connection: 'ctl' is reliable (names, joining, leaving), 'pos' may drop old movement messages
-function link(signal, dst, onMessage, onOpen, onDead) {
+// one player's connection: 'ctl' is reliable (names, joining, leaving), 'pos' may drop old movement messages.
+// After useRelay() both go through the message servers instead.
+function link(signal, dst, onMessage, onOpen, onDead, onBlocked = () => {}) {
   const pc = new RTCPeerConnection({ iceServers: [...ICE, ...relays] });
-  const L = { dst, pc, ctl: null, pos: null, seen: Date.now(), dead: false, answered: false };
+  const L = { dst, pc, ctl: null, pos: null, seen: Date.now(), dead: false, answered: false, opened: false, relay: false };
+  const lastMove = new Map();
   const mine = new Set(), theirs = new Set();       // kinds of network address each side found, for the error report
-  L.report = () => linkReport(mine, theirs, pc.iceConnectionState);
+  let ice = '';
+  L.report = () => linkReport(mine, theirs, ice || pc.iceConnectionState);
   const early = [], sent = [];
   const post1 = m => { sent.push(m); signal.send(m); };
   // everything this side has told the other one, once more (a message may have gone to a phone that was asleep)
@@ -84,17 +39,17 @@ function link(signal, dst, onMessage, onOpen, onDead) {
     mine.add(candidateKind(e.candidate.candidate));
     post1({ type: 'CANDIDATE', dst, payload: { candidate: e.candidate.toJSON() } });
   };
-  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') L.close(); };
+  const broke = () => { if (!L.relay) { if (L.opened) L.close(); else onBlocked(L); } };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') broke(); };
   const wire = ch => {
     L[ch.label === 'pos' ? 'pos' : 'ctl'] = ch;
     ch.onmessage = e => {
-      if (typeof e.data !== 'string' || e.data.length > MAX_MSG) return;
+      if (L.relay || typeof e.data !== 'string' || e.data.length > MAX_MSG) return;
       let m; try { m = JSON.parse(e.data); } catch (err) { return; }
-      if (!m || typeof m !== 'object') return;
-      L.seen = Date.now(); onMessage(L, m);
+      L.receive(m);
     };
-    ch.onclose = () => L.close();
-    if (ch.label === 'ctl') ch.onopen = () => onOpen(L);
+    ch.onclose = () => broke();
+    if (ch.label === 'ctl') ch.onopen = () => { if (!L.relay) { L.opened = true; onOpen(L); } };
   };
   const remote = async sdp => { await pc.setRemoteDescription(sdp); for (const c of early.splice(0)) pc.addIceCandidate(c).catch(() => {}); };
   L.offer = async () => {
@@ -113,21 +68,33 @@ function link(signal, dst, onMessage, onOpen, onDead) {
   L.accept = sdp => { if (L.answered) return Promise.resolve(); L.answered = true; return remote(sdp); };
   L.candidate = c => { theirs.add(candidateKind(c?.candidate)); if (pc.remoteDescription) pc.addIceCandidate(c).catch(() => {}); else early.push(c); };
   const post = (ch, m) => { if (ch && ch.readyState === 'open') try { ch.send(JSON.stringify(m)); } catch (e) { /* closing */ } };
-  L.send = m => post(L.ctl, m);
-  L.move = m => { if (L.pos && L.pos.bufferedAmount < 16000) post(L.pos, m); };
+  const relayed = m => signal.send({ type: 'DATA', dst, payload: m });
+  L.receive = m => { if (!L.dead && m && typeof m === 'object') { L.seen = Date.now(); onMessage(L, m); } };
+  L.send = m => { if (L.relay) relayed(m); else post(L.ctl, m); };
+  L.move = m => {
+    if (!L.relay) { if (L.pos && L.pos.bufferedAmount < 16000) post(L.pos, m); return; }
+    const now = Date.now(), who = m.id ?? -1;
+    if (now - (lastMove.get(who) || 0) >= RELAY_EVERY) { lastMove.set(who, now); relayed(m); }
+  };
+  L.useRelay = () => {
+    if (L.relay || L.dead) return false;
+    ice = pc.iceConnectionState; L.relay = true; L.seen = Date.now();
+    pc.close();
+    return true;
+  };
   L.close = () => {
     if (L.dead) return;
     L.dead = true;
-    setTimeout(() => pc.close(), 150);       // let a last message (full / bye) get out
+    if (!L.relay) setTimeout(() => pc.close(), 150);       // let a last message (full / bye) get out
     onDead(L);
   };
   return L;
 }
 
-// on: { players(), state(id, state), closed(reason), joining(), refused(report), server(), stage(name) }. Player 0 is the host.
-export function createNet(on, url = SIGNAL_URL) {
+// on: { players(), state(id, state), closed(reason), joining(), server(), stage(name) }. Player 0 is the host.
+export function createNet(on, servers = SERVERS) {
   let signal = null, links = new Map(), timer = null, nextId = 1, epoch = 0;
-  const N = { role: null, code: '', me: 0, players: new Map() };      // players: the others, id -> { id, name }
+  const N = { role: null, code: '', me: 0, relay: false, players: new Map() };      // players: the others, id -> { id, name }
   const roster = () => [{ id: N.me, name: N.name }, ...N.players.values()];
   function reset() {
     epoch++;
@@ -135,7 +102,7 @@ export function createNet(on, url = SIGNAL_URL) {
     const old = [...links.values()]; links = new Map();
     for (const L of old) { L.send({ t: 'bye' }); L.close(); }
     if (signal) signal.close();
-    signal = null; N.role = null; N.code = ''; N.me = 0; N.players.clear();
+    signal = null; N.role = null; N.code = ''; N.me = 0; N.relay = false; N.players.clear();
   }
   function watch() {
     timer = setInterval(() => {
@@ -148,12 +115,14 @@ export function createNet(on, url = SIGNAL_URL) {
   // ---- host ----
   const broadcast = (m, except) => { for (const L of links.values()) if (L !== except && L.id !== undefined) L.send(m); };
   function hostGets(L, m) {
-    if (m.t === 'hello' && L.id === undefined) {
+    if (m.t === 'hello' && L.id !== undefined) L.send(L.welcome);       // asked again: the answer got lost
+    else if (m.t === 'hello') {
       if (m.v !== PROTO) { L.send({ t: 'no', why: 'version' }); L.close(); return; }
       if (N.players.size >= MAX_PLAYERS - 1) { L.send({ t: 'no', why: 'full' }); L.close(); return; }
       L.id = nextId++;
       const p = { id: L.id, name: cleanName(m.name) };
-      L.send({ t: 'welcome', id: L.id, players: roster() });
+      L.welcome = { t: 'welcome', id: L.id, players: roster() };
+      L.send(L.welcome);
       N.players.set(p.id, p);
       broadcast({ t: 'join', id: p.id, name: p.name }, L);
       on.players();
@@ -166,8 +135,7 @@ export function createNet(on, url = SIGNAL_URL) {
   }
   function hostDrops(L) {
     if (links.get(L.dst) === L) links.delete(L.dst);
-    if (L.id === undefined) { if (N.role === 'host' && !L.replaced) on.refused?.(L.report()); }
-    else if (N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); }
+    if (L.id !== undefined && N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); }
   }
   N.host = async name => {
     reset();
@@ -175,32 +143,34 @@ export function createNet(on, url = SIGNAL_URL) {
     N.name = cleanName(name); nextId = 1;
     await fetchRelays();
     if (my !== epoch) throw fail('cancelled');
-    for (let attempt = 0; ; attempt++) {
-      const code = makeCode();
-      const s = signalling(url, ROOM + code, m => {
-        const src = m.src, p = m.payload;
-        if (typeof src !== 'string' || !p) return;
-        if (m.type === 'OFFER') {
-          const old = links.get(src);
-          if (old && old.offered === p.sdp?.sdp) { old.resend(); return; }       // the same request again: answer again
-          if (old) { old.replaced = true; old.close(); }
-          if (links.size >= 8) return;
-          const L = link(s, src, hostGets, () => {}, hostDrops);
-          links.set(src, L); on.joining?.(); L.answer(p.sdp).catch(() => L.close());
-        } else if (m.type === 'CANDIDATE') links.get(src)?.candidate(p.candidate);
-      }, () => { if (signal === s) on.server?.(); });
-      signal = s;
-      try { await s.ready; }
-      catch (e) {
-        s.close();
-        if (my !== epoch) throw fail('cancelled');
-        if (e.reason === 'taken' && attempt < 3) continue;
-        reset(); throw e;
+    const code = makeCode();
+    const open = src => {
+      const L = link(s, src, hostGets, () => {}, hostDrops);
+      links.set(src, L);
+      return L;
+    };
+    const s = signalling(servers, ROOM + code, code, m => {
+      const src = m.src, p = m.payload;
+      let L = links.get(src);
+      if (m.type === 'OFFER' && p) {
+        if (L && L.offered === p.sdp?.sdp) { L.resend(); return; }       // the same request again: answer again
+        if (L) L.close();
+        if (links.size >= 8) return;
+        on.joining?.();
+        const fresh = open(src); fresh.answer(p.sdp).catch(e => console.warn('answer failed', e));
+      } else if (m.type === 'CANDIDATE' && p) L?.candidate(p.candidate);
+      else if (m.type === 'RELAY' || m.type === 'DATA') {     // no direct path: carry on through the servers
+        if (!L) { if (links.size >= 8) return; L = open(src); }
+        L.useRelay();
+        if (m.type === 'DATA') L.receive(p);
       }
-      if (my !== epoch) { s.close(); throw fail('cancelled'); }
-      N.role = 'host'; N.code = code; watch(); on.players();
-      return code;
-    }
+    }, () => { if (signal === s) on.server?.(); });
+    signal = s;
+    try { await s.ready; }
+    catch (e) { s.close(); if (my !== epoch) throw fail('cancelled'); reset(); throw e; }
+    if (my !== epoch) { s.close(); throw fail('cancelled'); }
+    N.role = 'host'; N.code = code; watch(); on.players();
+    return code;
   };
 
   // ---- guest ----
@@ -211,23 +181,34 @@ export function createNet(on, url = SIGNAL_URL) {
     await fetchRelays();
     if (my !== epoch) throw fail('cancelled');
     const dst = ROOM + code;
-    let L = null, done, failed, joined = false, again = null;
+    let L = null, done, failed, joined = false, again = null, fallback = null;
     const welcome = new Promise((res, rej) => { done = res; failed = rej; });
     const lost = reason => {
       if (my !== epoch) return;
       if (!joined) {
         // say how far it got: no reply from the host at all, or a reply but no direct path between the phones
         if (reason === 'failed' && L) reason = L.answered ? 'blocked' : 'noanswer';
-        const server = signal?.state === 'online' ? 'SERVER OK' : 'SERVER ?';
+        const server = (signal?.servers || []).map(x => x.name + (x.online ? ' OK' : ' -')).join(' ');
         failed(Object.assign(fail(reason), { report: L ? L.report() + '  /  ' + server : '' })); return;
       }
       reset(); on.closed(reason);
     };
-    const s = signalling(url, 'owg-guest-' + random(14), m => {
+    // no direct path between the two networks: send everything through the message servers
+    const relay = () => {
+      if (my !== epoch || joined || !L || !L.useRelay()) return;
+      on.stage?.('relay');
+      s.send({ type: 'RELAY', dst, payload: {} });
+      const hello = () => { if (!joined) L.send({ t: 'hello', v: PROTO, name: N.name }); };
+      hello(); clearInterval(again); again = setInterval(hello, 2000);
+    };
+    const s = signalling(servers, 'owg-guest-' + random(14), code, m => {
       if (!L || m.src !== dst) return;
-      if (m.type === 'EXPIRE' && !joined) lost('noroom');
-      else if (m.type === 'ANSWER' && m.payload) { on.stage?.('linking'); L.accept(m.payload.sdp).catch(() => lost('failed')); }
-      else if (m.type === 'CANDIDATE' && m.payload) L.candidate(m.payload.candidate);
+      if (m.type === 'ANSWER' && m.payload) {
+        if (L.relay || L.answered) return;
+        on.stage?.('linking'); fallback = setTimeout(relay, DIRECT_WAIT);
+        L.accept(m.payload.sdp).catch(relay);
+      } else if (m.type === 'CANDIDATE' && m.payload) L.candidate(m.payload.candidate);
+      else if (m.type === 'DATA' && L.relay) L.receive(m.payload);
     });
     signal = s;
     const clock = setTimeout(() => lost('failed'), JOIN_TIMEOUT);
@@ -237,7 +218,7 @@ export function createNet(on, url = SIGNAL_URL) {
       if (my !== epoch) throw fail('cancelled');
       L = link(s, dst, (l, m) => {
         if (m.t === 'welcome' && !joined) {
-          joined = true; N.role = 'guest'; N.code = code; N.me = m.id | 0;
+          joined = true; N.role = 'guest'; N.code = code; N.me = m.id | 0; N.relay = l.relay;
           for (const p of Array.isArray(m.players) ? m.players : []) add(p);
           done();
         } else if (m.t === 'no') lost(m.why === 'full' || m.why === 'version' ? m.why : 'failed');
@@ -246,19 +227,19 @@ export function createNet(on, url = SIGNAL_URL) {
         else if (m.t === 'join') { add(m); on.players(); }
         else if (m.t === 'leave') { if (N.players.delete(m.id)) on.players(); }
         else if (m.t === 's' && N.players.has(m.id)) { const st = cleanState(m.s); if (st) on.state(m.id, st); }
-      }, l => l.send({ t: 'hello', v: PROTO, name: N.name }), () => lost(joined ? 'lost' : 'failed'));
+      }, l => l.send({ t: 'hello', v: PROTO, name: N.name }), () => lost(joined ? 'lost' : 'failed'), relay);
       links.set(dst, L);
       on.stage?.('asking');
       await L.offer();
-      again = setInterval(() => { if (!L.answered) L.resend(); }, RESEND);
+      again = setInterval(() => { if (!L.answered && !L.relay) L.resend(); }, RESEND);
       await welcome;
     } catch (e) {
-      clearTimeout(clock); clearInterval(again);
+      clearTimeout(clock); clearInterval(again); clearTimeout(fallback);
       if (my !== epoch) throw fail('cancelled');
       reset(); throw e.reason ? e : fail('failed');
     }
-    clearTimeout(clock); clearInterval(again);
-    signal.close(); signal = null;      // the direct connection is up: the signalling server is no longer needed
+    clearTimeout(clock); clearInterval(again); clearTimeout(fallback);
+    if (!N.relay) { signal.close(); signal = null; }      // a direct connection no longer needs the servers
     watch(); on.players();
     return code;
   };
@@ -272,6 +253,8 @@ export function createNet(on, url = SIGNAL_URL) {
   };
   N.poke = () => signal?.revive();                      // after the app was in the background
   Object.defineProperty(N, 'server', { get: () => signal?.state || '' });
+  Object.defineProperty(N, 'servers', { get: () => signal?.servers || [] });
+  Object.defineProperty(N, 'relayed', { get: () => [...links.values()].some(L => L.relay) });
   N.leave = reset;
   return N;
 }
