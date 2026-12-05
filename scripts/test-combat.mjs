@@ -67,6 +67,22 @@ for (const m of [...Object.values(PUNCHES), ...Object.values(KICKS)]) {
   seq.update(0.9); assert.equal(seq.peek('down').name, 'SWEEP KICK');
 }
 
+// ---- every punch and kick has a valid keyframed animation ----
+{
+  const { MOVE_POSES, LIMBS, samplePose } = await import('../src/fightPoses.js');
+  const moves = [...Object.values(PUNCHES), GRAB_AND_KICK];
+  for (const d of ['neutral','fwd','back','up','down','upfwd','downfwd','upback','downback']) for (const n of [1, 2, 3]) moves.push(pickKickTechnique(d, n));
+  for (const m of moves) {
+    assert.ok(MOVE_POSES[m.id], 'no animation for ' + m.id);
+    for (let p = 0; p <= 1.0001; p += 0.02) {
+      const k = samplePose(m.id, p, m.windup / m.dur);
+      assert.ok([k.yaw, k.pitch, k.jump, ...LIMBS.flatMap(l => k[l])].every(Number.isFinite), m.id + ' at ' + p);
+    }
+    const end = samplePose(m.id, 1, m.windup / m.dur);   // ends facing the same way, upright, on the ground
+    assert.ok(Math.abs(Math.sin(end.yaw / 2)) < 1e-6 && Math.abs(Math.sin(end.pitch / 2)) < 1e-6 && end.jump === 0, m.id + ' end');
+  }
+}
+
 // ---- combo ----
 {
   const c = new Combo(1.0);

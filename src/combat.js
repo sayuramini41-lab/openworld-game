@@ -113,7 +113,8 @@ export function pickMove(kind, dir) {
 
 // One fighter's attack timer. A move "hits" once, at move.windup seconds, and ends at move.dur.
 export class Striker {
-  constructor() { this.move = null; this.t = 0; this.hitDone = false; this.cd = 0; }
+  constructor() { this.move = null; this.t = 0; this.hitDone = false; this.cd = 0; this.stop = 0; }
+  freeze(s = 0.07) { this.stop = s; }   // hit stop: hold the pose for a moment when a blow connects
   get active() { return !!this.move; }
   get p() { return this.move ? Math.min(1, this.t / this.move.dur) : 0; }
   get hitP() { return this.move ? this.move.windup / this.move.dur : 1; }
@@ -122,14 +123,15 @@ export class Striker {
     if (this.move) {
       if (!chain || !this.hitDone || this.p < 0.7) return false;
     } else if (this.cd > 0) return false;
-    this.move = move; this.t = 0; this.hitDone = false;
+    this.move = move; this.t = 0; this.hitDone = false; this.stop = 0;
     return true;
   }
   cancel() { this.move = null; this.t = 0; this.hitDone = false; }
   update(dt) {
     this.cd = Math.max(0, this.cd - dt);
     const out = { hit: null, done: false };
-    if (!this.move) return out;
+    if (!this.move) { this.stop = 0; return out; }
+    if (this.stop > 0) { this.stop -= dt; return out; }
     this.t += dt;
     if (!this.hitDone && this.t >= this.move.windup) { this.hitDone = true; out.hit = this.move; }
     if (this.t >= this.move.dur) { this.cd = this.move.cd || 0; this.move = null; this.t = 0; out.done = true; }

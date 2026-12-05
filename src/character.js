@@ -5,6 +5,7 @@
 // air   -> walk frozen in mid-stride
 // fire  -> right arm is pointed forward procedurally, gun shown in hand
 import * as THREE from 'three';
+import { samplePose, poseWeight } from './fightPoses.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const SCALE = 1.1; // model is ~1.8m tall
@@ -70,7 +71,45 @@ export async function loadHero(parent) {
   let wWalk = 0, fireW = 0, idleT = 0, emote = null, emoteCount = 0, walkT = 0;
   const aimDir = new THREE.Vector3(), handP = new THREE.Vector3();
 
+  // lowest foot height in hero space
+  const footY = () => Math.min(...[B.LeftFoot, B.RightFoot].map(f => { f.updateWorldMatrix(true, false); return parent.worldToLocal(f.getWorldPosition(footP)).y; }));
+  const footP = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ'), pivot = new THREE.Vector3(0, 1, 0), dirP = new THREE.Vector3();
+  const CHAINS = [['chest', 'Spine', 'Spine1'], ['chest', 'Spine1', 'Spine2'], ['head', 'Neck', 'Head'],
+    ['rThigh', 'RightUpLeg', 'RightLeg'], ['rShin', 'RightLeg', 'RightFoot'], ['lThigh', 'LeftUpLeg', 'LeftLeg'], ['lShin', 'LeftLeg', 'LeftFoot'],
+    ['rArm', 'RightArm', 'RightForeArm'], ['rFore', 'RightForeArm', 'RightHand'], ['lArm', 'LeftArm', 'LeftForeArm'], ['lFore', 'LeftForeArm', 'LeftHand']];
+
+  // The mixer only rewrites a bone when its clip value changes (idle is a frozen frame), so a strike pose would
+  // stick to the body. Remember the bones before posing and put them back at the start of the next frame.
+  const posed = [...new Set(CHAINS.map(c => c[1]))].filter(n => B[n]).map(n => ({ bone: B[n], q: new THREE.Quaternion() }));
+  let dirty = false;
+  const unpose = () => { if (dirty) { for (const s of posed) s.bone.quaternion.copy(s.q); dirty = false; } };
+
+  function strikePose({ move, p, hitP }) {
+    const k = samplePose(move.id, p, hitP);
+    if (!k) return;
+    const w = poseWeight(p);
+    for (const s of posed) s.q.copy(s.bone.quaternion);
+    dirty = true;
+    parent.updateWorldMatrix(true, true);
+    const standY = footY();                                  // where the feet are when standing
+    // turn / somersault the whole body about the hips
+    turn.setFromEuler(euler.set(k.pitch, k.yaw, 0));
+    model.quaternion.copy(turn);
+    model.position.copy(pivot).applyQuaternion(turn).negate().add(pivot);
+    model.updateMatrixWorld(true);
+    for (const [limb, bone, child] of CHAINS) {
+      if (!B[bone] || !B[child]) continue;
+      dirP.set(...k[limb]).normalize().applyQuaternion(turn).transformDirection(parent.matrixWorld);
+      aimBone(B[bone], B[child], dirP, w);
+    }
+    // keep the lowest foot on the ground (deep stances sink the hips), then add the jump
+    const flipping = Math.abs(Math.sin(k.pitch / 2));
+    model.position.y += (standY - footY()) * Math.max(0, 1 - flipping * 3) + k.jump * w;
+    model.updateMatrixWorld(true);
+  }
+
   function update(dt, s) {
+    unpose();
     // s: { moving, sprint, onGround, fire, swing, strike }
     const target = s.moving && s.onGround ? 1 : 0;
     wWalk += (target - wWalk) * Math.min(1, dt * 10);
@@ -163,50 +202,10 @@ export async function loadHero(parent) {
       }
     }
 
-    // Full-body hand-to-hand strike. The attack drives from the feet through hips and spine,
-    // with the non-attacking limbs balancing or guarding instead of leaving the body static.
-    // s.strike = { move, p, hitP } with p = progress 0..1 and hitP = impact timing.
-    if (s.strike && runReady) {
-      const { move, p, hitP } = s.strike;
-      const e = p < hitP ? p / hitP : 1 - (p - hitP) / (1 - hitP);
-      const w = Math.pow(Math.max(0, e), 2) * (3 - 2 * Math.max(0, e));
-      const phase = Math.max(0, Math.min(1, p));
-      const follow = Math.sin(Math.PI * phase);
-      const spin = move.spin ? 0.72 : 0.22;
-      const twist = (phase - 0.5) * spin * 2;
-      parent.updateWorldMatrix(true, false);
-
-      // Shift the centre of mass and rotate the waist/chest into the strike.
-      const bodyLean = move.kind === 'kick' ? -0.22 : 0.24;
-      if (B.Hips && B.Spine) aimBone(B.Hips, B.Spine, hd(Math.sin(twist) * 0.45, 1, bodyLean), 0.58 * w);
-      aimBone(B.Spine, B.Spine1, hd(Math.sin(twist), 1, bodyLean), 0.82 * w);
-      aimBone(B.Spine1, B.Spine2, hd(Math.sin(twist) * 0.8, 1, bodyLean * 0.55), 0.72 * w);
-      if (B.Spine2 && B.Neck) aimBone(B.Spine2, B.Neck, hd(-Math.sin(twist) * 0.28, 1, -bodyLean * 0.25), 0.34 * w);
-      if (B.Neck && B.Head) aimBone(B.Neck, B.Head, hd(-Math.sin(twist) * 0.38, 1, 0.12), 0.34 * w);
-
-      if (move.kind === 'kick') {
-        // Right leg strikes; left leg bends and supports the body. Arms counterbalance the kick.
-        aimBone(B.RightUpLeg, B.RightLeg, hd(...move.thigh), 0.98 * w);
-        aimBone(B.RightLeg, B.RightFoot, hd(...move.shin), 0.98 * w);
-        aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.78, 0.62), 0.62 * w);
-        aimBone(B.LeftLeg, B.LeftFoot, hd(0, -0.98, 0.12), 0.44 * w);
-        aimBone(B.RightArm, B.RightForeArm, hd(-0.48, 0.45, 0.74), 0.76 * w);
-        aimBone(B.RightForeArm, B.RightHand, hd(-0.2, 0.62, 0.74), 0.72 * w);
-        aimBone(B.LeftArm, B.LeftForeArm, hd(0.55, 0.18, 0.82), 0.82 * w);
-        aimBone(B.LeftForeArm, B.LeftHand, hd(0.45, 0.28, 0.84), 0.72 * w);
-      } else {
-        // Punch: drive the right shoulder forward, keep the left fist guarding the head.
-        const aim = move.aim || [0, 0.05, 1];
-        aimBone(B.RightUpLeg, B.RightLeg, hd(0, -0.88, -0.46), 0.34 * w);
-        aimBone(B.RightLeg, B.RightFoot, hd(0, -1, 0.12), 0.22 * w);
-        aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.90, 0.32), 0.28 * w);
-        aimBone(B.LeftLeg, B.LeftFoot, hd(0, -1, 0.08), 0.18 * w);
-        aimBone(rArm, rFore, hd(...aim), 0.98 * w);
-        aimBone(rFore, rHand, hd(...aim), 0.98 * w);
-        aimBone(B.LeftArm, B.LeftForeArm, hd(0.28, 0.72, 0.62), 0.82 * w);
-        aimBone(B.LeftForeArm, B.LeftHand, hd(0.18, 0.78, 0.58), 0.76 * w);
-      }
-    }
+    // punch / kick: keyframed full-body pose (fightPoses.js). s.strike = { move, p, hitP }
+    model.rotation.set(0, 0, 0);
+    model.position.x = model.position.z = 0;
+    if (s.strike && runReady) strikePose(s.strike);
     if (rHand) {
       gun.visible = fireW > 0.3 && !s.noGun && !s.strike;
       if (gun.visible) {

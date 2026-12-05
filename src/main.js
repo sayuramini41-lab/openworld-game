@@ -368,17 +368,18 @@ function onGuardDefeated() {
 function resolveStrike(move) {
   if (crocs && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
-    if (ch) { say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); return; }
+    if (ch) { striker.freeze(); say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); return; }
   }
   if (zombies && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, move.dmg);
-    if (zh) { say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT', 1); return; }
+    if (zh) { striker.freeze(); say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT', 1); return; }
   }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
   if (Math.hypot(dx, dz) - guard.radius > move.range || Math.abs(guard.y - player.y) > 2.5) return;   // missed
   const res = guard.hurt(move.dmg * combo.hit(), move, player.x, player.z);
   if (!res) return;
+  striker.freeze();
   comboEl.textContent = combo.n >= 2 ? 'COMBO x' + combo.n : move.name;
   comboEl.style.opacity = 1; comboShow = 1;
   if (res.killed) onGuardDefeated();
@@ -1213,7 +1214,8 @@ function tick(now) {
   hero.visible = !eagleForm;
   hero.position.set(player.x, player.y, player.z);
   let spin = 0;   // spinning back-punch / back-kick: a full turn that ends facing the target when the blow lands
-  if (striker.move && striker.move.spin) { const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
+  if (!rig && striker.move && striker.move.spin) {   // (the rigged hero turns inside its own strike pose)
+    const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
   hero.rotation.y = player.face + spin;
   if (moving && player.onGround) walkT += dt * (input.sprint ? 14 : 9);
   const weaponId = owned[slot];
