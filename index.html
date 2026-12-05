@@ -125,6 +125,15 @@
     #btn-punch { --c: #3d8bff; width: max(48px, calc(143 * var(--p))); height: max(48px, calc(143 * var(--p))); right: calc(264 * var(--p) + var(--sr)); bottom: calc(282 * var(--p) + var(--sb)); font-size: max(10px, calc(28 * var(--p))); }
     #btn-kick { --c: #9a63f0; width: max(48px, calc(155 * var(--p))); height: max(48px, calc(155 * var(--p))); right: calc(267 * var(--p) + var(--sr)); bottom: calc(85 * var(--p) + var(--sb)); font-size: max(10px, calc(28 * var(--p))); }
 
+    #btn-aim { --c: #e8ebf2; display: none; width: max(48px, calc(100 * var(--p))); height: max(48px, calc(100 * var(--p))); right: calc(152 * var(--p) + var(--sr)); bottom: calc(461 * var(--p) + var(--sb)); font-size: max(9px, calc(21 * var(--p))); }
+    #btn-aim.show { display: flex; }
+    #btn-aim.manual { --c: #ff8a1f; }
+    #btn-aim svg { width: 42%; height: 42%; }
+    body.home #btn-aim, body.home #xhair { visibility: hidden; }
+    #xhair { position: fixed; display: none; width: max(26px, calc(54 * var(--p))); height: max(26px, calc(54 * var(--p))); margin: calc(max(26px, calc(54 * var(--p))) / -2) 0 0 calc(max(26px, calc(54 * var(--p))) / -2); border: 2px solid #ff8a1f; border-radius: 50%; box-shadow: 0 0 6px #000, inset 0 0 4px rgba(0,0,0,.6); pointer-events: none; z-index: 5; }
+    #xhair::before, #xhair::after { content: ''; position: absolute; background: #ff8a1f; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 3px #000; }
+    #xhair::before { width: 2px; height: 160%; } #xhair::after { width: 160%; height: 2px; }
+    #btn-eagle { right: calc(max(265 * var(--p), 120px) + 60 * var(--p) + var(--sr) + 14px) !important; }
     #rotate { display: none; position: fixed; inset: 0; z-index: 100; background: #0b1020; color: #f6dc9b; flex-direction: column; align-items: center; justify-content: center; text-align: center; font: bold 20px Georgia, serif; letter-spacing: .1em; }
     #rotate i { font-style: normal; font-size: 64px; display: block; margin-bottom: 12px; animation: rot 1.6s ease-in-out infinite; }
     @keyframes rot { 0%, 30% { transform: rotate(0); } 70%, 100% { transform: rotate(90deg); } }
@@ -171,6 +180,7 @@
       <p><b>Monkey Temple</b> (highest peak) &ndash; defeat the Demon Guardian with punches and kicks, walk through the fire gate and touch the eagle statue for the Eagle power.</p>
       <p><b>Sky Island</b> &ndash; floats high above the Heartland (white ring on the map). Only the eagle can get there: transform, hold <b>JUMP</b> to climb above it, then glide down and land.</p>
       <p><b>Camera</b> &ndash; swipe the screen to look around. Swipe up to look up at the sky, swipe down to look from above.</p>
+      <p><b>Aim</b> &ndash; with a gun, the AIM button switches <b>AUTO</b> (aim assist locks the nearest animal) and <b>MANUAL</b> (you aim: swipe the screen, or slide your thumb on FIRE, to turn and to raise / lower the shot; the orange crosshair shows where it goes).</p>
       <p><b>Health</b> &ndash; the red bar. Crocodiles live in two lakes (green icons on the map) and bite anyone near the water. Tap MEAT in the bag to eat and heal.</p>
       <p><b>Zombies</b> &ndash; hordes of giant zombies live on <b>Dark Island</b> only (in the southern sea, marked red on the map; walk there along the narrow causeway). Everywhere else is zombie-free. Close zombies show as red dots on the minimap. They chase you and hit hard. Fight them with punch / kick, katana, hammer or any gun (headshots hurt more). Every zombie you kill drops a <b>coin</b>.</p>
       <p><b>Bag</b> &ndash; wood, meat, stone and your powers. <b>Map</b> &ndash; tap the minimap.</p>
@@ -178,6 +188,8 @@
       <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
     </div></div>
   </div>
+  <div class="btn" id="btn-aim"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8.5"/><path d="M16 2v8M16 22v8M2 16h8M22 16h8"/></svg><span id="aim-label">AUTO</span></div>
+  <div id="xhair"></div>
   <div id="rotate"><div><i>&#x1F4F1;</i>ROTATE YOUR PHONE</div></div>
   <div id="fade"></div>
   <button id="btn-bag" class="ui" aria-label="Bag">

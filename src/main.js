@@ -486,6 +486,18 @@ function holdBtn(id, key) {
 }
 holdBtn('btn-jump', 'jump');
 holdBtn('btn-fire', 'fire');
+{   // manual aim: slide the thumb that holds FIRE to turn / raise / lower the aim
+  const el = document.getElementById('btn-fire'); let fid = null, fx = 0, fy = 0;
+  el.addEventListener('touchstart', e => { const t = e.changedTouches[0]; fid = t.identifier; fx = t.clientX; fy = t.clientY; }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!aimManual) return;
+    for (const t of e.changedTouches) if (t.identifier === fid) {
+      cam.yaw -= (t.clientX - fx) * 0.005;
+      cam.elev = Math.max(ELEV_MIN, Math.min(ELEV_MAX, cam.elev + (t.clientY - fy) * 0.004));
+      fx = t.clientX; fy = t.clientY;
+    }
+  }, { passive: true });
+}
 function strikeBtn(id, kind) {
   const el = document.getElementById(id);
   el.addEventListener('touchstart', e => { e.preventDefault(); el.classList.add('on'); tryStrike(kind); }, { passive: false });
@@ -734,6 +746,25 @@ function bagPulse() { bagBtn.classList.remove('pulse'); void bagBtn.offsetWidth;
 let heldMesh = null;
 const SWING_TIME = 0.28;
 const weaponBtn = document.getElementById('btn-weapon'), weaponName = document.getElementById('weapon-name');
+// ---- aim mode: AUTO (aim assist locks the animal nearest the aim line) or MANUAL (you aim: swipe up / down to raise or lower the shot, crosshair shows where it goes) ----
+const ELEV_AIM = 0.1;   // camera elevation that means "shoot level"
+let aimManual = false;
+try { aimManual = localStorage.getItem('aimManual') === '1'; } catch (e) {}
+const aimBtn = document.getElementById('btn-aim'), aimLabel = document.getElementById('aim-label'), xhairEl = document.getElementById('xhair');
+function updateAimBtn() {
+  const w = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
+  aimBtn.classList.toggle('show', !w.melee);
+  aimBtn.classList.toggle('manual', aimManual);
+  aimLabel.textContent = aimManual ? 'MANUAL' : 'AUTO';
+}
+aimBtn.addEventListener('touchstart', e => {
+  e.preventDefault();
+  aimManual = !aimManual;
+  try { localStorage.setItem('aimManual', aimManual ? '1' : '0'); } catch (e2) {}
+  if (aimManual) { cam.elev = ELEV_AIM; say('MANUAL AIM  -  SWIPE TO AIM, THEN FIRE', 2); } else say('AUTO AIM', 1.2);
+  updateAimBtn();
+}, { passive: false });
+aimBtn.addEventListener('click', () => { if (!('ontouchstart' in window)) aimBtn.dispatchEvent(new Event('touchstart', { cancelable: true })); });
 function equip(i) {
   slot = i;
   if (heldMesh) { hero.remove(heldMesh); heldMesh = null; }
@@ -742,8 +773,10 @@ function equip(i) {
   swingT = -1;
   weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
   weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns
+  updateAimBtn();
 }
 weaponBtn.addEventListener('touchstart', e => { e.preventDefault(); equip((slot + 1) % owned.length); }, { passive: false });
+updateAimBtn();
 function pickUp(id) {
   owned.push(id);
   bagWeapons.textContent = 'WEAPONS: PISTOL' + owned.filter(Boolean).map(w => ', ' + WEAPONS[w].name).join('');
@@ -760,7 +793,7 @@ const arrowGeo = (() => {   // shaft + head + fletching, pointing along +Z
   return mergeGeometries([shaft, head, fin, fin2]);
 })();
 const arrowMat = new THREE.MeshLambertMaterial({ color: 0xcaa56a, emissive: 0x332211 });
-function shoot(dirx, dirz, w, lock) {
+function shoot(dirx, dirz, w, lock, pitch) {   // pitch (radians) is only given in manual-aim mode
   let b;
   if (w.arrow) {
     b = new THREE.Mesh(arrowGeo, arrowMat);
@@ -777,9 +810,11 @@ function shoot(dirx, dirz, w, lock) {
     const dx = lock.x - b.position.x, dz = lock.z - b.position.z, h = Math.hypot(dx, dz) || 1;
     vy = ((lock.y + 0.9 - b.position.y) / h) * w.speed * (Math.hypot(dirx, dirz) || 1);
   }
-  if (w.arrow || w.tracer) b.lookAt(b.position.x + dirx * w.speed, b.position.y + vy, b.position.z + dirz * w.speed);
+  let hs = 1;   // horizontal share of the speed
+  if (pitch !== undefined) { vy = Math.sin(pitch) * w.speed; hs = Math.cos(pitch); }
+  if (w.arrow || w.tracer) b.lookAt(b.position.x + dirx * w.speed * hs, b.position.y + vy, b.position.z + dirz * w.speed * hs);
   scene.add(b);
-  bullets.push({ mesh: b, vx: dirx * w.speed, vy, vz: dirz * w.speed, life: w.life || 1.2, dmg: w.dmg });
+  bullets.push({ mesh: b, vx: dirx * w.speed * hs, vy, vz: dirz * w.speed * hs, life: w.life || 1.2, dmg: w.dmg });
 }
 
 // ranged aim assist: the animal closest to the aim line (in front of the player and in range) gets locked
@@ -1160,7 +1195,9 @@ function tick(now) {
 
   let aimX = -sin, aimZ = -cos;
   const curW = owned[slot] ? WEAPONS[owned[slot]] : PISTOL;
-  lockT = curW.melee ? null : findAimTarget(aimX, aimZ, curW.speed * (curW.life || 1.2));
+  let aimPitch;   // only set in manual mode
+  if (!curW.melee && aimManual) aimPitch = Math.max(-1.2, Math.min(1.2, ELEV_AIM - cam.elev));
+  lockT = (curW.melee || aimManual) ? null : findAimTarget(aimX, aimZ, curW.speed * (curW.life || 1.2));
   if (lockT) {   // turn the shot toward the locked animal
     const ldx = lockT.x - player.x, ldz = lockT.z - player.z, lh = Math.hypot(ldx, ldz) || 1;
     aimX = ldx / lh; aimZ = ldz / lh;
@@ -1171,7 +1208,7 @@ function tick(now) {
     if (fireCd <= 0) {
       const w = curW;
       if (w.melee) { swingT = 0; swingHit = false; }
-      else shoot(aimX, aimZ, w, lockT);
+      else shoot(aimX, aimZ, w, lockT, aimPitch);
       fireCd = w.cd;
     }
   }
@@ -1284,7 +1321,7 @@ function tick(now) {
     const sw = moving && player.onGround ? Math.sin(walkT) * 0.8 : 0;
     legL.rotation.x = sw; legR.rotation.x = -sw;
     armL.rotation.x = -sw;
-    armR.rotation.x = fireOn ? -1.45 : sw;
+    armR.rotation.x = fireOn ? -1.45 - (aimPitch || 0) * 0.9 : sw;
     if (striker.active) { const e = Math.sin(Math.PI * striker.p); if (striker.move.kind === 'kick') legR.rotation.x = -1.5 * e; else armR.rotation.x = -1.6 * e; }
   }
 
@@ -1320,6 +1357,16 @@ function tick(now) {
       lockEl.style.left = ((_lp.x + 1) / 2 * innerWidth) + 'px';
       lockEl.style.top = ((1 - _lp.y) / 2 * innerHeight) + 'px';
     } else lockEl.style.display = 'none';
+  }
+  if (xhairEl) {   // manual aim: crosshair where the shot will be 20 m ahead
+    if (aimPitch !== undefined && started && !eagleForm && !inSanctum) {
+      camera.updateMatrixWorld();
+      _lp.set(player.x + aimX * 20, player.y + 1.25 + Math.tan(aimPitch) * 20, player.z + aimZ * 20).project(camera);
+      const on = _lp.z < 1 && Math.abs(_lp.x) < 1.05 && Math.abs(_lp.y) < 1.05;
+      xhairEl.style.display = on ? 'block' : 'none';
+      xhairEl.style.left = ((_lp.x + 1) / 2 * innerWidth) + 'px';
+      xhairEl.style.top = ((1 - _lp.y) / 2 * innerHeight) + 'px';
+    } else xhairEl.style.display = 'none';
   }
   renderer.render(scene, camera);
   drawMinimap();
