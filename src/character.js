@@ -80,7 +80,11 @@ export async function loadHero(parent) {
 
   // The mixer only rewrites a bone when its clip value changes (idle is a frozen frame), so a strike pose would
   // stick to the body. Remember the bones before posing and put them back at the start of the next frame.
-  const posed = [...new Set(CHAINS.map(c => c[1]))].filter(n => B[n]).map(n => ({ bone: B[n], q: new THREE.Quaternion() }));
+  const FINGERS = ['Left', 'Right'].flatMap(h => ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'].flatMap(f => [1, 2, 3].map(i => h + 'Hand' + f + i))).filter(n => B[n]);
+  const posed = [...new Set(CHAINS.map(c => c[1])), ...FINGERS].filter(n => B[n]).map(n => ({ bone: B[n], q: new THREE.Quaternion() }));
+  const curl = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+  // close the hands into fists (finger bones point along their local Y, so they curl about X)
+  const makeFists = w => { for (const n of FINGERS) B[n].quaternion.multiply(curl.setFromAxisAngle(X, (n.includes('Thumb') ? 0.45 : 1.65) * w)); };
   let dirty = false;
   const unpose = () => { if (dirty) { for (const s of posed) s.bone.quaternion.copy(s.q); dirty = false; } };
 
@@ -112,12 +116,14 @@ export async function loadHero(parent) {
     model.updateMatrixWorld(true);
     for (const [limb, bone, child] of CHAINS) {
       if (!B[bone] || !B[child]) continue;
-      dirP.set(...k[limb]).normalize().applyQuaternion(turn).transformDirection(parent.matrixWorld);
+      dirP.set(...k[limb]); if (limb === 'head') dirP.z += 0.42;   // chin down: the rig's head bone leans forward at rest
+      dirP.normalize().applyQuaternion(turn).transformDirection(parent.matrixWorld);
       aimBone(B[bone], B[child], dirP, w);
     }
     // keep the lowest foot on the ground (deep stances sink the hips), then add the jump
     const flipping = Math.abs(Math.sin(k.pitch / 2));
     model.position.y += (standY - footY()) * Math.max(0, 1 - flipping * 3) + k.jump * w;
+    makeFists(w);
     model.updateMatrixWorld(true);
   }
 

@@ -12,8 +12,8 @@ export const LIMBS = ['chest', 'head', 'rThigh', 'rShin', 'lThigh', 'lShin', 'rA
 export const GUARD_POSE = {
   yaw: 0, pitch: 0, jump: 0, side: -0.45,
   chest: [0, 0.97, 0.25], head: [0, 1, 0.1],
-  lThigh: [0.5, -0.72, 0.48], lShin: [0.08, -0.98, -0.18],
-  rThigh: [-0.52, -0.78, -0.35], rShin: [-0.12, -0.9, -0.42],
+  lThigh: [0.22, -0.88, 0.42], lShin: [0.03, -0.98, -0.18],
+  rThigh: [-0.24, -0.93, -0.28], rShin: [-0.05, -0.9, -0.43],
   lArm: [0.35, -0.75, 0.5], lFore: [-0.25, 0.8, 0.5],
   rArm: [-0.35, -0.85, 0.3], rFore: [0.25, 0.85, 0.4]
 };
@@ -26,7 +26,7 @@ export function stancePose(t) {
 }
 
 // arms thrown out for balance during a kick
-const BAL = { rArm: [-0.45, -0.75, -0.5], rFore: [-0.25, -0.45, -0.86], lArm: [0.35, -0.7, 0.62], lFore: [-0.35, 0.85, 0.4] };
+const BAL = { rArm: [-0.4, -0.9, -0.15], rFore: [0.1, 0.35, 0.93], lArm: [0.3, -0.82, 0.48], lFore: [-0.3, 0.87, 0.4] };
 const STAND = { lThigh: [0.12, -0.95, 0.28], lShin: [0, -0.94, -0.34] };       // supporting leg
 const kneeUp = pose({ ...BAL, ...STAND, side: 0.15, chest: [0, 0.98, -0.2], rThigh: [-0.1, 0.15, 1], rShin: [0, -1, -0.15] });
 const sideChamber = pose({ ...BAL, ...STAND, side: 0.9, chest: [0.15, 0.95, -0.3], rThigh: [-0.6, 0.45, 0.66], rShin: [-0.1, -0.45, -0.89] });
@@ -67,10 +67,10 @@ M['horse-kick'] = kick(     // turns its back and kicks out behind, towards the 
     rArm: [-0.25, -1, 0.15], rFore: [0, -1, 0.15], lArm: [0.25, -1, 0.15], lFore: [0, -1, 0.15] });
 M['high-knee-kick'] = kick(
   pose({ chest: [0, 1, 0.2], rThigh: [-0.1, -0.7, -0.5], rShin: [0, -0.8, -0.6] }),
-  { ...STAND, side: 0.3, chest: [0, 0.86, -0.5], rThigh: [-0.05, 0.75, 0.65], rShin: [0, -0.95, -0.2], lArm: [0.3, 0.1, 0.9], lFore: [-0.15, 0.1, 1], rArm: [-0.4, -0.6, -0.65], rFore: [-0.2, -0.2, -0.9] });
+  { ...STAND, side: 0.3, chest: [0, 0.86, -0.5], rThigh: [-0.05, 0.75, 0.65], rShin: [0, -0.95, -0.2] });
 M['knee-kick'] = kick(
   pose({ rThigh: [-0.1, -0.8, -0.5], rShin: [0, -0.8, -0.6] }),
-  { ...STAND, side: 0.3, chest: [0, 0.88, -0.47], jump: 0.1, rThigh: [-0.05, 0.2, 1], rShin: [0, -0.9, -0.4], lArm: [0.2, 0, 1], lFore: [-0.1, -0.2, 1], rArm: [-0.2, 0, 1], rFore: [0.1, -0.2, 1] });
+  { ...STAND, side: 0.3, chest: [0, 0.88, -0.47], jump: 0.1, rThigh: [-0.05, 0.2, 1], rShin: [0, -0.9, -0.4], lArm: [0.3, -0.5, 0.82], lFore: [-0.2, 0.2, 0.96], rArm: [-0.3, -0.7, 0.65], rFore: [0.2, 0.4, 0.9] });
 M['short-jump-kick'] = kick(
   pose({ jump: 0.3 }, tuck),
   { side: 1.0, jump: 0.45, chest: [0.15, 0.72, -0.68], rThigh: [-0.1, 0.5, 0.87], rShin: [-0.05, 0.5, 0.87] });
