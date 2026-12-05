@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter, DARK, isDark } from './world.js';
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
+import { createWardrobe, OUTFITS } from './clothes.js';
 import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
@@ -191,7 +192,16 @@ let heroReady = false;
 const playBtn = document.getElementById('home-play');
 if (playBtn) playBtn.textContent = 'LOADING...';
 const heroDone = () => { heroReady = true; if (playBtn) playBtn.textContent = 'PLAY'; };
-loadHero(hero).then(r => { rig = r; renderer.compile(scene, camera); requestAnimationFrame(() => requestAnimationFrame(heroDone)); })
+let wardrobe = null;
+loadHero(hero).then(async r => {
+  rig = r;
+  try {   // the clothes the player wore last time
+    wardrobe = createWardrobe(r);
+    const saved = localStorage.getItem('owg_outfit');
+    if (saved && saved !== 'default') await wardrobe.wear(saved);
+  } catch (e) { console.warn('outfit failed', e); }
+  renderer.compile(scene, camera); requestAnimationFrame(() => requestAnimationFrame(heroDone));
+})
   .catch(e => { console.warn('hero model failed', e); boxParts.forEach(m => (m.visible = true)); heroDone(); });
 setTimeout(() => { if (!heroReady) heroDone(); }, 20000);   // never block the game forever on a slow connection
 
@@ -692,6 +702,32 @@ bagBtn.addEventListener('touchstart', e => { e.preventDefault(); bagToggle(true)
 bagBtn.addEventListener('click', () => bagToggle(true));
 bagPanel.addEventListener('touchstart', e => { e.preventDefault(); bagToggle(false); }, { passive: false });
 bagPanel.addEventListener('click', () => bagToggle(false));
+// ---------- Wardrobe: the + button opens the clothes list; tap a row to wear it ----------
+{
+  const btn = document.getElementById('btn-wear'), panel = document.getElementById('wear-panel'), list = document.getElementById('wear-list');
+  const rows = new Map();
+  const mark = () => rows.forEach((row, id) => row.classList.toggle('on', wardrobe && wardrobe.current === id));
+  for (const o of OUTFITS) {
+    const row = document.createElement('div');
+    row.className = 'wear-row';
+    row.innerHTML = '<i>' + o.icon + '</i><span>' + o.name + '</span><small></small>';
+    const pick = async () => {
+      if (!wardrobe || wardrobe.current === o.id) return;
+      const tag = row.querySelector('small'); tag.textContent = '...';
+      try { await wardrobe.wear(o.id); } catch (e) { console.warn('outfit failed', e); tag.textContent = 'ERROR'; return; }
+      tag.textContent = ''; mark();
+    };
+    row.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); pick(); }, { passive: false });
+    row.addEventListener('click', e => { e.stopPropagation(); pick(); });
+    list.appendChild(row); rows.set(o.id, row);
+  }
+  const toggle = open => { panel.style.display = open ? 'flex' : 'none'; if (open) mark(); };
+  btn.addEventListener('touchstart', e => { e.preventDefault(); toggle(true); }, { passive: false });
+  btn.addEventListener('click', () => toggle(true));
+  panel.addEventListener('touchstart', e => { if (e.target === panel) { e.preventDefault(); toggle(false); } }, { passive: false });
+  panel.addEventListener('click', e => { if (e.target === panel) toggle(false); });
+}
+
 function bagPulse() { bagBtn.classList.remove('pulse'); void bagBtn.offsetWidth; bagBtn.classList.add('pulse'); }
 
 let heldMesh = null;

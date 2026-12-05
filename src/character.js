@@ -36,10 +36,14 @@ export async function loadHero(parent) {
     if (o.isMesh || o.isSkinnedMesh) {
       o.frustumCulled = false;
       const m = o.material;
+      o.userData.part = (m.name || '').replace(/^Wolf3D_/, '').replace(/\.\d+$/, '');   // Skin, Body, Outfit_Top, Outfit_Bottom, Outfit_Footwear, Hair, Glasses, Eye, Teeth
       o.material = new THREE.MeshLambertMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, emissive: 0x181818, side: THREE.FrontSide });
     }
   });
   parent.add(model);
+  // the bone pose the skin was bound in (the clothes are fitted to this pose, see clothes.js)
+  let skinned = null; model.traverse(o => { if (o.isSkinnedMesh && !skinned) skinned = o; });
+  const bindPose = skinned ? skinned.skeleton.bones.map(b => ({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() })) : [];
 
   const mixer = new THREE.AnimationMixer(model);
   const act = {};
@@ -234,5 +238,5 @@ export async function loadHero(parent) {
       }
     }
   }
-  return { update, model, act, mixer, bones, get idleT() { return idleT; }, set idleT(v) { idleT = v; } };
+  return { update, model, act, mixer, bones, bindPose, skeleton: skinned ? skinned.skeleton : null, get idleT() { return idleT; }, set idleT(v) { idleT = v; } };
 }
