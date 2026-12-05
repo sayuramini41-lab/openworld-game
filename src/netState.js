@@ -61,3 +61,14 @@ export function createTrack() {
     }
   };
 }
+
+// ---- what went wrong when two phones cannot connect ----
+// L = address on the local network, H = local address hidden by the phone, P = public address, R = relay
+export function candidateKind(c) {
+  const f = String(c ?? '').split(' '), type = f[f.indexOf('typ') + 1];
+  return type === 'relay' ? 'R' : type === 'srflx' || type === 'prflx' ? 'P' : type === 'host' ? (String(f[4]).endsWith('.local') ? 'H' : 'L') : '';
+}
+export function linkReport(mine, theirs, ice) {
+  const show = set => ['L', 'H', 'P', 'R'].filter(k => set.has(k)).join('') || '-';
+  return 'ME ' + show(mine) + '  /  OTHER ' + show(theirs) + '  /  ' + String(ice || '?').toUpperCase();
+}

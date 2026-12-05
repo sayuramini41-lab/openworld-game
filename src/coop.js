@@ -8,7 +8,9 @@ const WHY = {
   noroom: 'ROOM NOT FOUND  -  CHECK THE CODE',
   full: 'THAT ROOM IS FULL',
   version: 'DIFFERENT GAME VERSIONS  -  UPDATE BOTH PHONES',
-  failed: "COULDN'T CONNECT  -  TRY THE SAME WI-FI OR HOTSPOT",
+  failed: "COULDN'T CONNECT  -  TRY AGAIN",
+  noanswer: "THE HOST DIDN'T ANSWER  -  HOST MUST KEEP THE GAME ON SCREEN",
+  blocked: "THE TWO PHONES COULDN'T REACH EACH OTHER ON THESE NETWORKS",
   hostleft: 'THE HOST CLOSED THE ROOM',
   lost: 'CONNECTION TO THE HOST WAS LOST'
 };
@@ -25,9 +27,12 @@ export function addCoop(scene, game) {
       for (const [id, name] of known) if (!net.players.has(id)) game.say(name + ' LEFT', 2.2);
       known = new Map([...net.players.values()].map(p => [p.id, p.name]));
       remotes.sync(net.players);
+      status.textContent = '';
       render();
     },
     state(id, s) { remotes.push(id, s); },
+    joining() { status.textContent = 'A FRIEND IS CONNECTING...'; game.say('A FRIEND IS CONNECTING...', 2.2); },
+    refused(report) { status.textContent = "A FRIEND COULDN'T CONNECT  [" + report + ']'; game.say("A FRIEND COULDN'T CONNECT", 3); },
     closed(reason) { cleared(); status.textContent = WHY[reason] || WHY.lost; game.say(WHY[reason] || WHY.lost, 3.5); }
   }, window.OWG_SIGNAL || SIGNAL_URL);
 
@@ -88,7 +93,7 @@ export function addCoop(scene, game) {
       if (kind === 'host') await net.host(nameIn.value); else await net.join(codeIn.value, nameIn.value);
       status.textContent = '';
     } catch (e) {
-      if (e.reason !== 'cancelled') status.textContent = WHY[e.reason] || WHY.failed;
+      if (e.reason !== 'cancelled') status.textContent = (WHY[e.reason] || WHY.failed) + (e.report ? '  [' + e.report + ']' : '');
       cleared();
     }
     busy = false;

@@ -1,6 +1,6 @@
 // node scripts/test-coop.mjs : room codes, checking of other players' messages, smoothing of their movement
 import assert from 'node:assert/strict';
-import { makeCode, cleanCode, cleanName, cleanState, createTrack, CODE_LEN, DELAY } from '../src/netState.js';
+import { makeCode, cleanCode, cleanName, cleanState, createTrack, candidateKind, linkReport, CODE_LEN, DELAY } from '../src/netState.js';
 
 for (let i = 0; i < 200; i++) { const c = makeCode(); assert.equal(c.length, CODE_LEN); assert.equal(cleanCode(c), c); assert.ok(!/[01OIL]/.test(c)); }
 assert.equal(cleanCode(' k7-m2q '), 'K7M2Q');
@@ -29,4 +29,10 @@ assert.ok(Math.abs(Math.abs(mid.face) - Math.PI) < 0.02, 'turns the short way ro
 assert.equal(t.sample(5000).x, 2);
 t.push(at(500), 1200);
 assert.equal(t.sample(1150 + DELAY).x, 500, 'teleports are not glided over');
+assert.equal(candidateKind('candidate:1 1 udp 2122 192.168.1.4 5000 typ host generation 0'), 'L');
+assert.equal(candidateKind('candidate:1 1 udp 2122 ab-12.local 5000 typ host'), 'H');
+assert.equal(candidateKind('candidate:2 1 udp 1686 112.1.2.3 5000 typ srflx raddr 0.0.0.0 rport 0'), 'P');
+assert.equal(candidateKind('candidate:3 1 udp 41 1.2.3.4 5000 typ relay'), 'R');
+assert.equal(candidateKind(undefined), '');
+assert.equal(linkReport(new Set(['P', 'L']), new Set(), 'failed'), 'ME LP  /  OTHER -  /  FAILED');
 console.log('co-op tests ok');

@@ -1,12 +1,22 @@
 // Co-op networking. The host's phone is the game server: every guest keeps one direct WebRTC connection to it, and
 // the host passes each player's movements on to the others. The two phones find each other through the free public
 // PeerJS signalling server (only the room code and the connection set-up go through it), spoken here directly.
-import { PROTO, MAX_PLAYERS, makeCode, cleanCode, cleanName, cleanState } from './netState.js';
+import { PROTO, MAX_PLAYERS, makeCode, cleanCode, cleanName, cleanState, candidateKind, linkReport } from './netState.js';
+import { TURN, TURN_API } from './netConfig.js';
 
 export const SIGNAL_URL = 'wss://0.peerjs.com/peerjs';
-const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, ...TURN];
+let relays = [];      // fetched from TURN_API before the first connection
+async function fetchRelays() {
+  if (!TURN_API || relays.length) return;
+  try {
+    const r = await fetch(TURN_API, { signal: AbortSignal.timeout(6000) });
+    const list = r.ok ? await r.json() : null;
+    if (Array.isArray(list)) relays = list.filter(s => s && s.urls);
+  } catch (e) { console.warn('relay list failed', e); }       // direct connections still work without it
+}
 const ROOM = 'owg-room-';
-const JOIN_TIMEOUT = 20000, SILENT = 30000, MAX_MSG = 4000;
+const JOIN_TIMEOUT = 25000, SILENT = 30000, MAX_MSG = 4000;
 const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join('');
 const fail = reason => Object.assign(new Error(reason), { reason });
 
@@ -44,10 +54,16 @@ function signalling(url, id, onMessage) {
 
 // one WebRTC connection: 'ctl' is reliable (names, joining, leaving), 'pos' may drop old movement messages
 function link(signal, dst, onMessage, onOpen, onDead) {
-  const pc = new RTCPeerConnection({ iceServers: ICE });
-  const L = { dst, pc, ctl: null, pos: null, seen: Date.now(), dead: false };
+  const pc = new RTCPeerConnection({ iceServers: [...ICE, ...relays] });
+  const L = { dst, pc, ctl: null, pos: null, seen: Date.now(), dead: false, answered: false };
+  const mine = new Set(), theirs = new Set();       // kinds of network address each side found, for the error report
+  L.report = () => linkReport(mine, theirs, pc.iceConnectionState);
   const early = [];
-  pc.onicecandidate = e => { if (e.candidate) signal.send({ type: 'CANDIDATE', dst, payload: { candidate: e.candidate.toJSON() } }); };
+  pc.onicecandidate = e => {
+    if (!e.candidate) return;
+    mine.add(candidateKind(e.candidate.candidate));
+    signal.send({ type: 'CANDIDATE', dst, payload: { candidate: e.candidate.toJSON() } });
+  };
   pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') L.close(); };
   const wire = ch => {
     L[ch.label === 'pos' ? 'pos' : 'ctl'] = ch;
@@ -73,8 +89,8 @@ function link(signal, dst, onMessage, onOpen, onDead) {
     await pc.setLocalDescription(await pc.createAnswer());
     signal.send({ type: 'ANSWER', dst, payload: { sdp: pc.localDescription.toJSON() } });
   };
-  L.accept = remote;
-  L.candidate = c => { if (pc.remoteDescription) pc.addIceCandidate(c).catch(() => {}); else early.push(c); };
+  L.accept = sdp => { L.answered = true; return remote(sdp); };
+  L.candidate = c => { theirs.add(candidateKind(c?.candidate)); if (pc.remoteDescription) pc.addIceCandidate(c).catch(() => {}); else early.push(c); };
   const post = (ch, m) => { if (ch && ch.readyState === 'open') try { ch.send(JSON.stringify(m)); } catch (e) { /* closing */ } };
   L.send = m => post(L.ctl, m);
   L.move = m => { if (L.pos && L.pos.bufferedAmount < 16000) post(L.pos, m); };
@@ -87,7 +103,7 @@ function link(signal, dst, onMessage, onOpen, onDead) {
   return L;
 }
 
-// on: { players(), state(id, state), closed(reason) }. Player 0 is the host.
+// on: { players(), state(id, state), closed(reason), joining(), refused(report) }. Player 0 is the host.
 export function createNet(on, url = SIGNAL_URL) {
   let signal = null, links = new Map(), timer = null, nextId = 1, epoch = 0;
   const N = { role: null, code: '', me: 0, players: new Map() };      // players: the others, id -> { id, name }
@@ -129,22 +145,25 @@ export function createNet(on, url = SIGNAL_URL) {
   }
   function hostDrops(L) {
     if (links.get(L.dst) === L) links.delete(L.dst);
-    if (L.id !== undefined && N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); }
+    if (L.id === undefined) { if (N.role === 'host' && !L.replaced) on.refused?.(L.report()); }
+    else if (N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); }
   }
   N.host = async name => {
     reset();
     const my = epoch;
     N.name = cleanName(name); nextId = 1;
+    await fetchRelays();
+    if (my !== epoch) throw fail('cancelled');
     for (let attempt = 0; ; attempt++) {
       const code = makeCode();
       const s = signalling(url, ROOM + code, m => {
         const src = m.src, p = m.payload;
         if (typeof src !== 'string' || !p) return;
         if (m.type === 'OFFER') {
-          links.get(src)?.close();
+          const old = links.get(src); if (old) { old.replaced = true; old.close(); }
           if (links.size >= 8) return;
           const L = link(s, src, hostGets, () => {}, hostDrops);
-          links.set(src, L); L.answer(p.sdp).catch(() => L.close());
+          links.set(src, L); on.joining?.(); L.answer(p.sdp).catch(() => L.close());
         } else if (m.type === 'CANDIDATE') links.get(src)?.candidate(p.candidate);
       });
       signal = s;
@@ -166,12 +185,18 @@ export function createNet(on, url = SIGNAL_URL) {
     reset();
     const my = epoch;
     code = cleanCode(code); N.name = cleanName(name);
+    await fetchRelays();
+    if (my !== epoch) throw fail('cancelled');
     const dst = ROOM + code;
     let L = null, done, failed, joined = false;
     const welcome = new Promise((res, rej) => { done = res; failed = rej; });
     const lost = reason => {
       if (my !== epoch) return;
-      if (!joined) { failed(fail(reason)); return; }
+      if (!joined) {
+        // say how far it got: no reply from the host at all, or a reply but no direct path between the phones
+        if (reason === 'failed' && L) reason = L.answered ? 'blocked' : 'noanswer';
+        failed(Object.assign(fail(reason), { report: L ? L.report() : '' })); return;
+      }
       reset(); on.closed(reason);
     };
     const s = signalling(url, 'owg-guest-' + random(14), m => {
