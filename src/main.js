@@ -418,7 +418,7 @@ function tryStrike(kind) {
 // ---------- Touch controls ----------
 const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
-const JOY_R = 62;
+let JOY_R = 62, JOY_ACT = 110;   // set from the joystick's on-screen size when a touch starts
 let joyId = null, joyCx = 0, joyCy = 0;
 let lookId = null, lookX = 0, lookY = 0;
 
@@ -440,7 +440,8 @@ addEventListener('touchstart', e => {
     if (onUI(t)) continue;
     const r = joyBase.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    if (joyId === null && Math.hypot(t.clientX - cx, t.clientY - cy) < 110) {
+    if (joyId === null && Math.hypot(t.clientX - cx, t.clientY - cy) < r.width * 0.73) {
+      JOY_R = r.width * 0.41;
       joyId = t.identifier; joyCx = cx; joyCy = cy;
       joyUpdate(t);
     } else if (lookId === null) {
@@ -732,14 +733,15 @@ function bagPulse() { bagBtn.classList.remove('pulse'); void bagBtn.offsetWidth;
 
 let heldMesh = null;
 const SWING_TIME = 0.28;
-const weaponBtn = document.getElementById('btn-weapon');
+const weaponBtn = document.getElementById('btn-weapon'), weaponName = document.getElementById('weapon-name');
 function equip(i) {
   slot = i;
   if (heldMesh) { hero.remove(heldMesh); heldMesh = null; }
   const id = owned[slot];
   if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
   swingT = -1;
-  weaponBtn.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
+  weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
+  weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns
 }
 weaponBtn.addEventListener('touchstart', e => { e.preventDefault(); equip((slot + 1) % owned.length); }, { passive: false });
 function pickUp(id) {
@@ -871,6 +873,7 @@ function drawArrow(ctx, x, y, rot, size) {
 }
 function drawMinimap() {
   const k = (MM / 2) / MM_RANGE;
+  mm.setTransform(2, 0, 0, 2, 0, 0);   // canvas is 220px, drawn in 110px units (sharper on phones)
   mm.clearRect(0, 0, MM, MM);
   mm.save();
   mm.beginPath(); mm.arc(MM / 2, MM / 2, MM / 2, 0, Math.PI * 2); mm.clip();
