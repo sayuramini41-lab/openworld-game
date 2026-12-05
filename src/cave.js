@@ -2,12 +2,14 @@
 // thin veil of falling water. Walking through the veil fades into the cavern (a separate round room built high above the
 // map, like the temple sanctum): glowing crystals, a still pool, dripping stalactites and a treasure chest.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { streakTexture } from './waterfall.js';
 
 export const CAVE = { x: -96, y: 900, z: -120, R: 10.5, H: 7.5 };
 export const CAVE_IN = { x: CAVE.x, z: CAVE.z + CAVE.R - 3.8, y: CAVE.y };       // where the player appears inside
 const EXIT = { x: CAVE.x, z: CAVE.z + CAVE.R - 1.1 };
 const CHEST = { x: CAVE.x - 3.6, z: CAVE.z - 5.4, touchR: 1.9 };
+const STATUE = { x: CAVE.x + 0.5, z: CAVE.z - 5.8, solidR: 1.35, touchR: 2.4 };   // the lion statue at the back: touch it
 const POOL = { x: CAVE.x + 3.2, z: CAVE.z - 1.2, r: 3.4 };
 
 function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
@@ -113,14 +115,28 @@ export function addCave(scene, plan, groundAt) {
   const exitArch = new THREE.Mesh(new THREE.ShapeGeometry(arch, 12), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
   exitArch.scale.set(0.8, 0.9, 1); exitArch.position.set(0, 0, R - 0.55); exitArch.rotation.y = Math.PI; room.add(exitArch);
 
+  // the lion statue (public/models/lion_statue.glb): a golden aura while its power is still waiting
+  const statue = new THREE.Group(); statue.position.set(STATUE.x - CAVE.x, 0, STATUE.z - CAVE.z); room.add(statue);
+  new GLTFLoader().load('./models/lion_statue.glb', g => {
+    g.scene.traverse(o => { if (o.isMesh) o.material = new THREE.MeshLambertMaterial({ map: o.material.map, side: THREE.DoubleSide, emissive: 0x1a1408 }); });
+    g.scene.rotation.y = Math.PI; g.scene.scale.setScalar(0.95);          // the file faces -z: turn it to face the way in
+    statue.add(g.scene);
+  }, undefined, e => console.warn('lion statue failed', e));
+  const auraMat = new THREE.MeshBasicMaterial({ color: 0xffc040, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const aura = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.75, 4.4, 24, 1, true), auraMat); aura.position.y = 2.2; statue.add(aura);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.1, 40).rotateX(-Math.PI / 2), auraMat); ring.position.y = 0.07; statue.add(ring);
+  const lionLight = new THREE.PointLight(0xffe0b0, 7, 14, 1.4); lionLight.position.set(0, 3.2, 2.2); statue.add(lionLight);
+  let gained = false;
+
   // solid things the player walks round (world coordinates)
-  const solids = [{ x: CHEST.x, z: CHEST.z, r: 1.1 }];
+  const solids = [{ x: CHEST.x, z: CHEST.z, r: 1.1 }, { x: STATUE.x, z: STATUE.z, r: STATUE.solidR }];
   for (const [cx, cz] of clusters) solids.push({ x: CAVE.x + cx, z: CAVE.z + cz, r: 1.0 });
 
   let t = 0, near = false, opened = false, openT = 0;
   return {
     solids, outside, floorY, door,
     setInside(v) { room.visible = v; },
+    gain(v = true) { gained = v; aura.visible = ring.visible = !v; lionLight.intensity = v ? 4 : 7; },
     update(dt, player, inside) {
       t += dt;
       for (const v of veil) v.tex.offset.y -= dt * v.speed;
@@ -131,6 +147,8 @@ export function addCave(scene, plan, groundAt) {
         crystals.forEach(c => { c.m.material.opacity = 0.7 + 0.25 * Math.sin(t * 1.6 + c.ph); });
         ripple.scale.setScalar(0.4 + ((t * 0.35) % 1) * (POOL.r - 0.6)); ripple.material.opacity = 0.4 * (1 - (t * 0.35) % 1);
         if (opened) { openT = Math.min(1, openT + dt * 1.6); lidPivot.rotation.x = -1.9 * openT; chestGlow.visible = openT < 1 ? true : chestGlow.visible; }
+        auraMat.opacity = 0.09 + 0.05 * Math.sin(t * 3);
+        if (!gained && Math.hypot(player.x - STATUE.x, player.z - STATUE.z) < STATUE.touchR) return 'lion';
         exitArch.material.opacity = 0.4 + 0.2 * Math.sin(t * 2.4);
         if (!opened && Math.hypot(player.x - CHEST.x, player.z - CHEST.z) < CHEST.touchR) { opened = true; chestGlow.material.opacity = 0.08; return 'chest'; }
         if (Math.hypot(player.x - EXIT.x, player.z - EXIT.z) < 1.8) return 'exit';

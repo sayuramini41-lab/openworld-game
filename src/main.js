@@ -25,6 +25,7 @@ import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFlo
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
 import { addFlora } from './flowers.js';
+import { loadLion, LION } from './lion.js';
 import { listSaves, addSave, deleteSave, nextName } from './saves.js';
 
 // ---------- Renderer / Scene ----------
@@ -229,11 +230,72 @@ const sanctum = addSanctum(scene);
 const cave = addCave(scene, WF_PLAN, groundAt);   // hidden cave behind the waterfall
 let curRoom = SANCT;                              // the indoor room the player is in: SANCT or CAVE
 loadEagle(scene).then(e => { eagle = e; }).catch(e => console.warn('eagle model failed', e));
+let lionPower = false, lionForm = false, lion = null, biteCd = 0, bite = null;
+loadLion(scene).then(l => { lion = l; if (lionForm) l.show(true); }).catch(e => console.warn('lion model failed', e));
+const lionBtn = document.getElementById('btn-lion');
 const fadeEl = document.getElementById('fade'), eagleBtn = document.getElementById('btn-eagle');
 const bagPowers = document.getElementById('bag-powers');
 function say(text, secs) { banner.textContent = text; banner.style.opacity = 1; bannerT = secs; }
+function showPowers() {
+  const list = [eaglePower && 'EAGLE FORM', lionPower && 'LION FORM'].filter(Boolean);
+  bagPowers.textContent = 'POWERS: ' + (list.join(', ') || '-');
+}
+function setLion(on) {
+  if (!lion || on === lionForm) return;
+  if (on && eagleForm) setEagle(false);
+  lionForm = on; bite = null;
+  if (eagle) eagle.burst(player.x, player.y + 0.8, player.z, 0xffc860);
+  lion.show(on);
+  lionBtn.textContent = on ? 'HUMAN \u21c4' : 'LION \u21c4';
+  lionBtn.classList.toggle('on', on);
+  striker.cancel();
+  if (on) say('LION FORM  -  RUN to hunt, PUNCH / KICK / FIRE to attack', 2.6);
+}
+const toggleLion = () => { if (lionPower && !inSanctum && !fading) setLion(!lionForm); };
+lionBtn.addEventListener('touchstart', e => { e.preventDefault(); toggleLion(); }, { passive: false });
+lionBtn.addEventListener('click', toggleLion);
+function gainLion() {
+  lionPower = true; cave.gain();
+  lionBtn.style.display = 'block'; lionBtn.classList.add('pulse');
+  showPowers(); bagPulse();
+  say('LION POWER!  leave the cave and press LION', 4);
+}
+// the lion pounces: it turns to the nearest prey or enemy, leaps at it and strikes with its claws
+function lionAttack() {
+  if (!lionForm || fading || inSanctum || biteCd > 0 || !lion) return;
+  biteCd = LION.cooldown;
+  const targets = [...(deer ? deer.deer : []), ...(zombies ? zombies.zombies : []), ...(crocs ? crocs.crocs : []), ...(guard && guard.ready && guard.alive ? [guard] : [])];
+  let best = null, bd = LION.hunt;
+  const fx = Math.sin(player.face), fz = Math.cos(player.face);
+  for (const a of targets) {
+    if (a.alive === false || Math.abs((a.y ?? player.y) - player.y) > 4) continue;
+    const dx = a.x - player.x, dz = a.z - player.z, d = Math.hypot(dx, dz);
+    if (d > 4 && (dx * fx + dz * fz) / d < 0.2) continue;                  // far ones must be ahead
+    if (d < bd) { bd = d; best = a; }
+  }
+  if (best) player.face = Math.atan2(best.x - player.x, best.z - player.z);
+  bite = { t: 0.2, target: best };
+  lion.attack();
+}
+function lionStep(dt) {
+  biteCd -= dt;
+  if (!bite) return;
+  const a = bite.target;
+  if (a) {   // the leap: close in on the target, but never through a cliff
+    const dx = a.x - player.x, dz = a.z - player.z, d = Math.hypot(dx, dz), step = Math.min(34 * dt, d - 1.8);
+    if (step > 0 && canWalk(groundAt, SITES, player.x, player.z, dx / d, dz / d, player.y)) { player.x += dx / d * step; player.z += dz / d * step; }
+  }
+  bite.t -= dt;
+  if (bite.t > 0) return;
+  bite = null;
+  const prey = deer && deer.hitMelee(player.x, player.z, player.face, LION.range, LION.dmg);
+  if (prey) { say(prey.killed ? 'THE LION CATCHES A DEER' : 'DEER HIT', 1.2); return; }
+  const claw = pickMove('punch', 'fwd'), demon = guard && guard.alive && guard.inReach(player.x, player.z, LION.range);
+  resolveStrike({ ...claw, name: 'LION CLAW', dmg: demon ? claw.dmg * 1.8 : LION.dmg, range: LION.range });
+}
 function setEagle(on) {
   if (!eagle || on === eagleForm) return;
+  if (on && lionForm) setLion(false);
   eagleForm = on;
   eagle.burst(player.x, player.y + 0.8, player.z, on ? 0xfff2c0 : 0xffd080);
   eagle.show(on);
@@ -252,6 +314,7 @@ function teleport(fn) {
 function enterSanctum() {
   teleport(() => {
     if (eagleForm) setEagle(false);
+    if (lionForm) setLion(false);
     inSanctum = true; sanctum.setInside(true);
     player.x = SANCT_IN.x; player.z = SANCT_IN.z; player.y = SANCT_IN.y; player.vy = 0; player.face = Math.PI; cam.yaw = 0; cam.elev = 0.3;
     hemi.color.set(0xffb878); hemi.groundColor.set(0x5a3010); hemi.intensity = 1.0; sun.intensity = 0.1;
@@ -269,11 +332,12 @@ function leaveSanctum() {
 function enterCave() {
   teleport(() => {
     if (eagleForm) setEagle(false);
+    if (lionForm) setLion(false);
     inSanctum = true; curRoom = CAVE; cave.setInside(true);
     player.x = CAVE_IN.x; player.z = CAVE_IN.z; player.y = CAVE_IN.y; player.vy = 0; player.face = Math.PI; cam.yaw = 0; cam.elev = 0.3;
     hemi.color.set(0x8fd8e8); hemi.groundColor.set(0x1c3a46); hemi.intensity = 2.0; sun.intensity = 0.15;
     setHp(MAX_HP);
-    say('THE HIDDEN CAVE  -  YOU REST HERE', 2.8);
+    say(lionPower ? 'THE HIDDEN CAVE  -  YOU REST HERE' : 'THE HIDDEN CAVE  -  TOUCH THE LION STATUE', 2.8);
   });
 }
 function leaveCave() {
@@ -295,7 +359,7 @@ function openCaveChest() {
 function gainEagle() {
   eaglePower = true; sanctum.gain();
   eagleBtn.style.display = 'block'; eagleBtn.classList.add('pulse');
-  bagPowers.textContent = 'POWERS: EAGLE FORM';
+  showPowers();
   bagPulse();
   say('EAGLE POWER!  transform and fly up to the Sky Island', 4);
 }
@@ -399,6 +463,7 @@ function resolveStrike(move) {
   if (res.killed) onGuardDefeated();
 }
 function tryStrike(kind) {
+  if (lionForm) { lionAttack(); return; }
   if (fading || inSanctum || eagleForm || !player.onGround) return;
   const dir = stickDir(input.mx, input.mz);
   const grabKick = kind === 'kick' && dir === 'fwd' && performance.now() - lastPunchAt < 500;
@@ -1096,7 +1161,7 @@ function saveGame(name) {
     v: 1, time: Date.now(),
     x: player.x, y: player.y, z: player.z, face: player.face, yaw: cam.yaw,
     hp, coins, wood, meat, stone, rocksSmashed, treesCut,
-    owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, cavePrize: cavePrizeTaken,
+    owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, lion: lionPower, lionForm, cavePrize: cavePrizeTaken,
     taken: temples.takenIds(), trees, rocks
   };
   return addSave(name, s);
@@ -1120,9 +1185,12 @@ function loadGame(s) {
   temples.restore(s.taken || []);
   if (s.eagle && !eaglePower) {   // the Eagle power, without the pickup fanfare
     eaglePower = true; sanctum.gain();
-    eagleBtn.style.display = 'block'; bagPowers.textContent = 'POWERS: EAGLE FORM';
+    eagleBtn.style.display = 'block';
   }
   if (s.eagle && s.form && !eagleForm) setEagle(true);   // saved while flying: continue as the eagle
+  if (s.lion) { lionPower = true; cave.gain(); lionBtn.style.display = 'block'; }
+  showPowers();
+  if (s.lion && s.lionForm) setLion(true);
   // trees that were chopped stay gone, smashed rocks stay smashed
   for (const i of s.trees || []) if (T.pine[i]) T.pine[i].cut = true;
   for (const i of s.rocks || []) {
@@ -1256,8 +1324,8 @@ function tick(now) {
   const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw);
   const vx = mx * cos + mz * sin;
   const vz = -mx * sin + mz * cos;
-  const speed = eagleForm ? (input.sprint ? 19 : 13) : (input.sprint ? 14 : 8);
-  const fireOn = input.fire && !eagleForm && !inSanctum && !fading && !striker.active;
+  const speed = eagleForm ? (input.sprint ? 19 : 13) : lionForm ? (input.sprint ? LION.run : LION.walk) : (input.sprint ? 14 : 8);
+  const fireOn = input.fire && !eagleForm && !lionForm && !inSanctum && !fading && !striker.active;
   if (fading) { mx = 0; mz = 0; }
   const moving = !fading && !striker.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
 
@@ -1314,7 +1382,7 @@ function tick(now) {
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
     else player.onGround = false;
   } else {
-    if (input.jump && player.onGround && !fading && !striker.active) { player.vy = 9; player.onGround = false; }
+    if (input.jump && player.onGround && !fading && !striker.active) { player.vy = lionForm ? LION.jump : 9; player.onGround = false; }
     // stay glued to the ground when walking downhill instead of floating off it
     if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
     player.vy -= 25 * dt;
@@ -1333,6 +1401,7 @@ function tick(now) {
     const ldx = lockT.x - player.x, ldz = lockT.z - player.z, lh = Math.hypot(ldx, ldz) || 1;
     aimX = ldx / lh; aimZ = ldz / lh;
   }
+  if (lionForm) { lockT = null; if (input.fire) lionAttack(); lionStep(dt); }
   fireCd -= dt;
   if (fireOn) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
@@ -1427,6 +1496,7 @@ function tick(now) {
     if (cv === 'enter') enterCave();
     else if (cv === 'exit') leaveCave();
     else if (cv === 'chest') openCaveChest();
+    else if (cv === 'lion' && !lionPower) gainLion();
     else if (cv === 'near') say('SOMETHING IS HIDDEN BEHIND THE WATER...', 2.6);
     const ev = fading || curRoom === CAVE ? null : sanctum.update(dt, player, inSanctum);
     if (ev === 'enter') enterSanctum();
@@ -1437,7 +1507,8 @@ function tick(now) {
     else if (ev === 'near') say('THE FIRE GATE  -  EAGLE STATUE INSIDE', 2.2);
     if (eagle) eagle.update(dt, { x: player.x, y: player.y, z: player.z, face: player.face, vy: player.vy, flying: !player.onGround });
   }
-  hero.visible = !eagleForm;
+  if (lion) lion.update(dt, { x: player.x, y: player.y, z: player.z, face: player.face, vy: player.vy, onGround: player.onGround, speed: moving ? speed * Math.min(1, Math.hypot(vx, vz)) : 0 });
+  hero.visible = !eagleForm && !lionForm;
   hero.position.set(player.x, player.y, player.z);
   let spin = 0;   // spinning back-punch / back-kick: a full turn that ends facing the target when the blow lands
   if (!rig && striker.move && striker.move.spin) {   // (the rigged hero turns inside its own strike pose)
@@ -1460,7 +1531,7 @@ function tick(now) {
   if (heldMesh) { heldMesh.visible = !striker.active; holdWeapon(heldMesh, hero, rig, weaponId, swingT); }
 
   const orbit = Math.max(ELEV_LOW, cam.elev), ce = Math.cos(orbit), se = Math.sin(orbit);
-  const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : 1) * (inSanctum ? 0.8 : 1);
+  const eyeH = eagleForm ? 0.7 : 1.5, camD = cam.dist * (eagleForm ? 0.75 : lionForm ? 1.15 : 1) * (inSanctum ? 0.8 : 1);
   const cx = player.x + sin * camD * ce;
   const cz = player.z + cos * camD * ce;
   let cy = player.y + eyeH + 0.1 + se * camD;
@@ -1491,7 +1562,7 @@ function tick(now) {
     } else lockEl.style.display = 'none';
   }
   if (xhairEl) {   // manual aim: crosshair where the shot will be 20 m ahead
-    if (aimPitch !== undefined && started && !eagleForm && !inSanctum) {
+    if (aimPitch !== undefined && started && !eagleForm && !lionForm && !inSanctum) {
       camera.updateMatrixWorld();
       _lp.set(player.x + aimX * 20, player.y + 1.25 + Math.tan(aimPitch) * 20, player.z + aimZ * 20).project(camera);
       const on = _lp.z < 1 && Math.abs(_lp.x) < 1.05 && Math.abs(_lp.y) < 1.05;

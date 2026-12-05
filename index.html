@@ -54,6 +54,10 @@
     #btn-eagle.on { background: rgba(200,130,20,.85); color: #fff; }
     #btn-eagle.pulse { animation: eaglepulse .9s ease-out 3; }
     @keyframes eaglepulse { 0% { transform: scale(1); } 50% { transform: scale(1.25); box-shadow: 0 0 18px #ffcc55; } 100% { transform: scale(1); } }
+    #btn-lion { position: fixed; top: calc(118 * var(--p) + var(--st) + max(32px, calc(70 * var(--p))) + 8px); right: calc(max(265 * var(--p), 120px) + 60 * var(--p) + var(--sr) + 14px); z-index: 25; min-width: max(100px, calc(190 * var(--p))); height: max(32px, calc(70 * var(--p))); padding: 0 calc(20 * var(--p)); border-radius: 99px; border: 2px solid rgba(255,170,80,.95); background: rgba(110,40,0,.75); color: #ffd09a; font: bold max(12px, calc(26 * var(--p))) sans-serif; display: none; touch-action: none; }
+    #btn-lion.on { background: rgba(215,100,20,.9); color: #fff; }
+    #btn-lion.pulse { animation: eaglepulse .9s ease-out 3; }
+    body.home #btn-lion { visibility: hidden; }
     #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 30; }
 
     /* ---------- home screen ---------- */
@@ -200,13 +204,14 @@
   <div id="combo"></div>
   <button id="btn-weapon" class="ui"><svg id="weapon-ico" viewBox="0 0 56 40"><path d="M4 6h48v11H31l-2 5h-6l-3 14H11l3-14H4z"/></svg><span id="weapon-name">PISTOL</span></button>
   <button id="btn-eagle" class="ui">EAGLE &#x21c4;</button>
+  <button id="btn-lion" class="ui">LION &#x21c4;</button>
   <div id="home" class="ui">
     <h1 id="home-title">OPEN<span>WORLD</span></h1>
     <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>
     <button class="home-btn" id="home-play">PLAY</button>
     <button class="home-btn" id="home-load" style="display:none">LOAD</button>
     <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
-    <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0<br>Sky Island: Fantasy Island by xCosmic_Void, CC BY 4.0<br>Japanese Temple by Jainesh Pathak, CC BY 4.0<br>Flowers: Garden Flower by raguramkgr, Flowers Lib by Vish4More, CC BY 4.0</div>
+    <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0<br>Sky Island: Fantasy Island by xCosmic_Void, CC BY 4.0<br>Japanese Temple by Jainesh Pathak, CC BY 4.0<br>Lion by kenchoo, Chinese lion statue by pearrabi, CC BY 4.0<br>Flowers: Garden Flower by raguramkgr, Flowers Lib by Vish4More, CC BY 4.0</div>
     <div id="load-panel"><div id="load-box">
       <h3>SAVED GAMES</h3>
       <div id="load-list"></div>
@@ -218,6 +223,7 @@
       <p><b>PUNCH / KICK</b> &ndash; hold the joystick in a direction and press: 8 different punches and 8 different kicks.</p>
       <p><b>FIRE</b> &ndash; shoot the current weapon. Find a weapon in the temple of each region.</p>
       <p><b>Monkey Temple</b> (highest peak) &ndash; defeat the Demon Guardian with punches and kicks, walk through the fire gate and touch the eagle statue for the Eagle power.</p>
+      <p><b>Lion</b> &ndash; walk through the water at the foot of the waterfall and touch the lion statue in the hidden cave. Press <b>LION</b>: run fast, hunt deer and attack enemies with PUNCH / KICK / FIRE. Eagle and lion powers can both be kept.</p>
       <p><b>Sky Island</b> &ndash; floats high above the Heartland (white ring on the map). Only the eagle can get there: transform, hold <b>JUMP</b> to climb above it, then glide down and land.</p>
       <p><b>Camera</b> &ndash; swipe the screen to look around. Swipe up to look up at the sky, swipe down to look from above.</p>
       <p><b>Aim</b> &ndash; with a gun, the AIM button switches <b>AUTO</b> (aim assist locks the nearest animal) and <b>MANUAL</b> (you aim: swipe the screen, or slide your thumb on FIRE, to turn and to raise / lower the shot; the orange crosshair shows where it goes).</p>
