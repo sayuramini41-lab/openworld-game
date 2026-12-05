@@ -5,7 +5,7 @@
 // air   -> walk frozen in mid-stride
 // fire  -> right arm is pointed forward procedurally, gun shown in hand
 import * as THREE from 'three';
-import { samplePose, poseWeight, GUARD_POSE } from './fightPoses.js';
+import { samplePose, poseWeight, stancePose } from './fightPoses.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const SCALE = 1.1; // model is ~1.8m tall
@@ -84,19 +84,19 @@ export async function loadHero(parent) {
   let dirty = false;
   const unpose = () => { if (dirty) { for (const s of posed) s.bone.quaternion.copy(s.q); dirty = false; } };
 
-  let guardW = 0, guardT = 0;   // fighting stance held for a moment after the last blow
+  let guardW = 0, guardT = 0;   // fighting stance (bouncing) held for a few seconds after the last blow
   function fightPose(dt, s) {
     if (s.strike) {
       const { move, p, hitP } = s.strike, k = samplePose(move.id, p, hitP);
       if (!k) return;
-      guardW = Math.max(guardW, poseWeight(p)); guardT = 1.5;   // (a combo starting from the stance does not dip)
+      guardW = Math.max(guardW, poseWeight(p)); guardT = 3;   // (a combo starting from the stance does not dip)
       applyPose(k, guardW);
       return;
     }
     const still = !s.moving && s.onGround && !s.fire && !(s.swing >= 0);
     guardT -= dt;
     guardW = Math.max(0, guardW - dt * (!still ? 9 : guardT > 0 ? 0 : 3.5));
-    if (guardW > 0.01) { applyPose(GUARD_POSE, guardW); idleT = 0; }
+    if (guardW > 0.01) { applyPose(stancePose(guardT), guardW); idleT = 0; }
   }
 
   function applyPose(k, w) {

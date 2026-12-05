@@ -12,18 +12,24 @@ export const LIMBS = ['chest', 'head', 'rThigh', 'rShin', 'lThigh', 'lShin', 'rA
 export const GUARD_POSE = {
   yaw: 0, pitch: 0, jump: 0, side: -0.45,
   chest: [0, 0.97, 0.25], head: [0, 1, 0.1],
-  lThigh: [0.28, -0.82, 0.5], lShin: [0.05, -0.98, -0.18],
-  rThigh: [-0.32, -0.88, -0.3], rShin: [-0.1, -0.82, -0.56],
+  lThigh: [0.5, -0.72, 0.48], lShin: [0.08, -0.98, -0.18],
+  rThigh: [-0.52, -0.78, -0.35], rShin: [-0.12, -0.9, -0.42],
   lArm: [0.35, -0.75, 0.5], lFore: [-0.25, 0.8, 0.5],
   rArm: [-0.35, -0.85, 0.3], rFore: [0.25, 0.85, 0.4]
 };
 const pose = (p, base = GUARD_POSE) => ({ ...base, ...p });
+// the stance "breathes": the fighter sinks into the knees and comes up again (t in seconds)
+export function stancePose(t) {
+  const u = 0.5 + 0.5 * Math.sin(t * 7), bend = (d, y, z) => [d[0], d[1] + y * u, d[2] + z * u];
+  return { ...GUARD_POSE, lThigh: bend(GUARD_POSE.lThigh, 0.16, 0.12), lShin: bend(GUARD_POSE.lShin, 0, -0.16),
+    rThigh: bend(GUARD_POSE.rThigh, 0.16, 0.04), rShin: bend(GUARD_POSE.rShin, 0, -0.2), lFore: bend(GUARD_POSE.lFore, -0.08, 0.08) };
+}
 
 // arms thrown out for balance during a kick
 const BAL = { rArm: [-0.45, -0.75, -0.5], rFore: [-0.25, -0.45, -0.86], lArm: [0.35, -0.7, 0.62], lFore: [-0.35, 0.85, 0.4] };
 const STAND = { lThigh: [0.12, -0.95, 0.28], lShin: [0, -0.94, -0.34] };       // supporting leg
 const kneeUp = pose({ ...BAL, ...STAND, side: 0.15, chest: [0, 0.98, -0.2], rThigh: [-0.1, 0.15, 1], rShin: [0, -1, -0.15] });
-const sideChamber = pose({ ...BAL, ...STAND, side: 0.9, chest: [0.15, 0.95, -0.3], rThigh: [-0.65, 0.1, 0.7], rShin: [-0.2, -0.7, -0.7] });
+const sideChamber = pose({ ...BAL, ...STAND, side: 0.9, chest: [0.15, 0.95, -0.3], rThigh: [-0.6, 0.45, 0.66], rShin: [-0.1, -0.45, -0.89] });
 const tuck = pose({ ...BAL, rThigh: [-0.1, 0.1, 1], rShin: [0, -0.9, -0.45], lThigh: [0.1, -0.2, 0.9], lShin: [0, -0.8, -0.6] });
 const crouch = pose({
   chest: [0, 0.85, 0.5], lThigh: [0.3, 0.05, 0.95], lShin: [0, -0.75, -0.66], rThigh: [-0.3, -0.55, -0.6], rShin: [-0.1, -0.5, -0.85],
@@ -34,7 +40,7 @@ const kick = (chamber, hit) => ({ chamber, hit: pose(hit, chamber) });
 
 const M = {};
 // ---------- kicks ----------
-M['high-kick'] = kick(sideChamber, { side: 1.15, chest: [0.2, 0.62, -0.76], head: [0, 0.95, -0.1], rThigh: [-0.12, 0.7, 0.72], rShin: [-0.05, 0.72, 0.7] });
+M['high-kick'] = kick(sideChamber, { side: 1.15, chest: [0.2, 0.45, -0.87], head: [0, 0.92, 0.1], rThigh: [-0.1, 0.84, 0.54], rShin: [-0.05, 0.82, 0.57] });
 M['front-kick'] = kick(kneeUp, { side: 0.35, chest: [0, 0.8, -0.6], head: [0, 0.98, 0], rThigh: [-0.05, 0.2, 1], rShin: [0, 0.15, 1] });
 M['back-kick'] = kick(
   pose({ ...kneeUp, side: 0, yaw: Math.PI * 0.6, rShin: [0, -0.6, -0.8] }),
@@ -106,7 +112,8 @@ M['punch-low'] = punch(
 M['punch-down'] = punch(crouch, { ...crouch, side: 0.6, chest: [0, 0.6, 0.8], rArm: [-0.05, -0.45, 0.9], rFore: [0.05, -0.35, 0.93], ...guardL });
 M['punch-up'] = punch(
   { ...crouch, side: -0.9, rArm: [-0.3, -0.95, -0.1], rFore: [0, -0.1, 1] },
-  { ...lunge, ...guardL, side: 0.7, jump: 0.25, chest: [0, 0.93, -0.37], rArm: [-0.1, 0.35, 0.93], rFore: [0.05, 1, 0.15] });
+  { ...guardL, side: 0.7, jump: 0.7, chest: [0, 0.97, -0.22], rArm: [-0.12, 0.82, 0.56], rFore: [0.02, 1, 0.08],
+    rThigh: [-0.15, -0.15, 0.98], rShin: [0, -0.95, -0.3], lThigh: [0.15, -0.98, -0.05], lShin: [0, -0.8, -0.6] });
 M['punch-side'] = punch(
   { side: -0.8, rArm: [-1, 0, 0.15], rFore: [-0.2, 0.1, 1] },
   { ...lunge, ...guardL, side: 0.9, rArm: [-0.55, 0.05, 0.83], rFore: [0.75, 0.05, 0.65] });
