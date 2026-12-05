@@ -31,6 +31,8 @@ export function addCoop(scene, game) {
       render();
     },
     state(id, s) { remotes.push(id, s); },
+    server() { render(); },
+    stage(name) { status.textContent = name === 'asking' ? 'ASKING THE HOST...' : 'HOST ANSWERED, LINKING...'; },
     joining() { status.textContent = 'A FRIEND IS CONNECTING...'; game.say('A FRIEND IS CONNECTING...', 2.2); },
     refused(report) { status.textContent = "A FRIEND COULDN'T CONNECT  [" + report + ']'; game.say("A FRIEND COULDN'T CONNECT", 3); },
     closed(reason) { cleared(); status.textContent = WHY[reason] || WHY.lost; game.say(WHY[reason] || WHY.lost, 3.5); }
@@ -48,6 +50,10 @@ export function addCoop(scene, game) {
     $('home-coop').textContent = on ? 'CO-OP ● ' + net.code : 'CO-OP';
     if (!on) return;
     $('coop-roomcode').textContent = net.code;
+    const server = $('coop-server');
+    server.style.display = net.role === 'host' ? 'block' : 'none';
+    server.textContent = net.server === 'online' ? '\u25cf ROOM IS ONLINE' : '\u25cb CHECKING THE SERVER...';
+    server.classList.toggle('ok', net.server === 'online');
     $('coop-hint').textContent = net.role === 'host'
       ? 'GIVE THIS CODE TO YOUR FRIENDS. KEEP THE GAME OPEN: YOUR PHONE IS THE HOST.'
       : 'CONNECTED. PRESS BACK, THEN PLAY.';
@@ -88,7 +94,7 @@ export function addCoop(scene, game) {
     if (busy) return;
     if (kind === 'join' && cleanCode(codeIn.value).length !== CODE_LEN) { status.textContent = 'TYPE THE ' + CODE_LEN + '-LETTER ROOM CODE'; return; }
     busy = true; nameIn.blur(); codeIn.blur(); store('owg_name', nameIn.value.trim());
-    status.textContent = kind === 'host' ? 'CREATING ROOM...' : 'JOINING...';
+    status.textContent = kind === 'host' ? 'CREATING ROOM...' : 'CONNECTING TO THE SERVER...';
     try {
       if (kind === 'host') await net.host(nameIn.value); else await net.join(codeIn.value, nameIn.value);
       status.textContent = '';
