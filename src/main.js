@@ -4,10 +4,10 @@ import { WORLD, HALF, REGIONS, sample, heightAt, findSpawn, scatter, DARK, isDar
 import { useRealPalms, addPineClumps, useRealTrees } from './models.js';
 import { loadHero } from './character.js';
 import { createWardrobe, OUTFITS } from './clothes.js';
-import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R } from './sites.js';
+import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R, FLAT_R } from './sites.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
-import { SUMMIT, SUMMIT_BLEND_R } from './summit.js';
+import { SUMMIT, SUMMIT_BLEND_R, SUMMIT_FLAT_R } from './summit.js';
 import { WEAPONS, PISTOL, makeWeapon, holdWeapon } from './weapons.js';
 import { addRabbits } from './rabbits.js';
 import { addDeer } from './deer.js';
@@ -24,6 +24,7 @@ import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
+import { addFlora } from './flowers.js';
 import { listSaves, addSave, deleteSave, nextName } from './saves.js';
 
 // ---------- Renderer / Scene ----------
@@ -141,6 +142,8 @@ const palmMeshes = inst(T.palm, [
 useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model failed', e));
 addPineClumps(scene, 10, SITES).catch(e => console.warn('pine model failed', e));
 // real mango/jasmine tree replaces the cone trees near the player (LOD)
+// flowers and magnolia trees all over the land (not on temple pads, the summit or the waterfall)
+const flora = addFlora(scene, groundAt, (x, z, r) => !SITES.some(s => Math.hypot(x - s.x, z - s.z) < FLAT_R + r) && Math.hypot(x - SUMMIT.x, z - SUMMIT.z) > SUMMIT_FLAT_R + r && !wf.near(x, z, r + 2));
 let treeLOD = null;
 useRealTrees(scene, T.pine, pineMeshes).then(fn => { fn.warm(renderer, camera, () => { treeLOD = fn; treeLOD(player.x, player.z, true); }); }).catch(e => console.warn('tree model failed', e));
 inst(T.cactus, [
@@ -1397,6 +1400,7 @@ function tick(now) {
     if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
   }
 
+  if (!inSanctum) flora(player.x, player.z);
   if (treeLOD) { treeLOD(player.x, player.z); treeLOD.tick(dt); }
   updateLogs(dt);
   updateChunks(dt);
