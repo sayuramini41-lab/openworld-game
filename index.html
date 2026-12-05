@@ -136,6 +136,29 @@
     #rotate i { font-style: normal; font-size: 64px; display: block; margin-bottom: 12px; animation: rot 1.6s ease-in-out infinite; }
     @keyframes rot { 0%, 30% { transform: rotate(0); } 70%, 100% { transform: rotate(90deg); } }
     @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+    /* ---------- named saves ---------- */
+    #save-q { color: #f6dc9b; font: bold 16px Georgia, serif; letter-spacing: .12em; margin-bottom: 6px; }
+    #save-name { width: min(62vw, 280px); box-sizing: border-box; padding: 9px 12px; border-radius: 10px; border: 2px solid #f2b824; background: #0d111b; color: #fff; font: bold 20px sans-serif; text-align: center; letter-spacing: .08em; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+    #save-box .pause-btn { font-size: 17px; padding: 9px 0; margin: 5px auto 0; }
+    /* naming a save: the box sits at the top, above the phone keyboard (and does not move when the keyboard closes) */
+    #pause-panel.naming { justify-content: flex-start; padding-top: calc(6px + env(safe-area-inset-top)); }
+    #pause-panel.naming #pause-title { display: none; }
+    #load-panel { display: none; position: absolute; inset: 0; z-index: 3; background: rgba(8,12,22,.92); align-items: center; justify-content: center; }
+    #load-panel.open { display: flex; }
+    #load-box { width: min(88vw, 440px); max-height: 92vh; display: flex; flex-direction: column; box-sizing: border-box; padding: 12px 16px; border-radius: 18px; background: rgba(32,26,20,.96); border: 2px solid #c9a46a; box-shadow: 0 0 24px #000; }
+    #load-box h3 { margin: 0 0 8px; font: bold 17px Georgia, serif; letter-spacing: 3px; color: #f0d9a8; }
+    #load-box .home-btn { flex: none; margin: 8px auto 0; }
+    #load-list { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; }
+    .save-row { display: flex; gap: 8px; margin: 6px 0; touch-action: pan-y; }
+    .save-row button { border-radius: 10px; border: 2px solid transparent; color: #fff; touch-action: pan-y; cursor: pointer; }
+    .save-pick { flex: 1; min-width: 0; padding: 8px 12px; background: rgba(255,255,255,.1); text-align: left; }
+    .save-pick b { display: block; font: bold 17px sans-serif; color: #ffd84a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .save-pick small { display: block; font: 11px sans-serif; opacity: .75; white-space: pre; }
+    .save-del { flex: none; width: 78px; background: rgba(214,42,31,.35); font: bold 12px sans-serif; }
+    .save-del.armed { background: #d62a1f; border-color: #fff; }
+    .save-row button:active { filter: brightness(1.3); }
+    .save-empty { text-align: center; font: 13px sans-serif; color: #b9b2a4; }
+
     /* short landscape phones: compact home / panels */
     @media (max-height: 460px) {
       #home-title { font-size: clamp(30px, 13vh, 70px); }
@@ -181,6 +204,11 @@
     <button class="home-btn" id="home-load" style="display:none">LOAD</button>
     <button class="home-btn alt" id="home-howto">HOW TO PLAY</button>
     <div id="home-ver">Monkey Temple &bull; Demon Guardian &bull; Eagle Power<br>Crocodile model: Monster (Sketchfab), CC BY-NC-ND 4.0<br>Sky Island: Fantasy Island by xCosmic_Void, CC BY 4.0<br>Japanese Temple by Jainesh Pathak, CC BY 4.0</div>
+    <div id="load-panel"><div id="load-box">
+      <h3>SAVED GAMES</h3>
+      <div id="load-list"></div>
+      <button class="home-btn alt" id="load-close">BACK</button>
+    </div></div>
     <div id="home-help"><div id="help-box">
       <h3>HOW TO PLAY</h3>
       <p><b>Joystick</b> &ndash; walk. <b>RUN</b> &ndash; sprint. <b>JUMP</b> &ndash; jump.</p>
@@ -193,6 +221,7 @@
       <p><b>Health</b> &ndash; the red bar. Crocodiles live in two lakes (green icons on the map) and bite anyone near the water. Tap MEAT in the bag to eat and heal.</p>
       <p><b>Zombies</b> &ndash; hordes of giant zombies live on <b>Dark Island</b> only (in the southern sea, marked red on the map; walk there along the narrow causeway). Everywhere else is zombie-free. Close zombies show as red dots on the minimap. They chase you and hit hard. Fight them with punch / kick, katana, hammer or any gun (headshots hurt more). Every zombie you kill drops a <b>coin</b>.</p>
       <p><b>Bag</b> &ndash; wood, meat, stone and your powers. <b>Map</b> &ndash; tap the minimap.</p>
+      <p><b>Save / Load</b> &ndash; pause, then SAVE: every save gets its own name (001, 002, 003 &hellip; or type one). LOAD on the title screen lists them; DELETE (tap twice) removes one.</p>
       <p><b>+ button</b> &ndash; change the hero's clothes (Akatsuki coat, Japanese, Military). Your choice is remembered.</p>
       <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
     </div></div>
@@ -244,6 +273,12 @@
       <button class="pause-btn green" id="pause-resume">RESUME</button>
       <button class="pause-btn yellow" id="pause-save">SAVE</button>
       <button class="pause-btn red" id="pause-exit">EXIT</button>
+    </div>
+    <div id="save-box" class="pause-col" style="display:none">
+      <div id="save-q">SAVE NAME</div>
+      <input id="save-name" type="text" maxlength="20" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Save name">
+      <button class="pause-btn yellow" id="save-ok">SAVE</button>
+      <button class="pause-btn grey" id="save-back">BACK</button>
     </div>
     <div id="exit-box" class="pause-col" style="display:none">
       <div id="exit-q">SAVE BEFORE YOU EXIT?</div>

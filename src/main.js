@@ -24,6 +24,7 @@ import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
+import { listSaves, addSave, deleteSave, nextName } from './saves.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -1081,11 +1082,10 @@ function angleLerp(a, b, t) {
 }
 
 // ---------- Save / Load ----------
-// One save slot in localStorage: position, health, coins, bag, weapons, powers, which trees were chopped and rocks smashed.
-const SAVE_KEY = 'owg_save_v1';
-const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
-function saveGame() {
-  if (inSanctum || fading) return false;   // not inside the temple / cave or during a screen fade
+// Named save slots (see saves.js). A save holds position, health, coins, bag, weapons, powers, which trees were chopped and rocks smashed.
+const canSave = () => !inSanctum && !fading;   // not inside the temple / cave or during a screen fade
+function saveGame(name) {
+  if (!canSave()) return 'fail';
   const trees = [], rocks = [];
   T.pine.forEach((t, i) => { if (t.cut) trees.push(i); });
   T.rock.forEach((t, i) => { if (t.broken) rocks.push(i); });
@@ -1096,11 +1096,9 @@ function saveGame() {
     owned: owned.slice(), slot, eagle: eaglePower, form: eagleForm, cavePrize: cavePrizeTaken,
     taken: temples.takenIds(), trees, rocks
   };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+  return addSave(name, s);
 }
-function loadGame() {
-  let s = null;
-  try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+function loadGame(s) {
   if (!s || s.v !== 1 || !isFinite(s.x) || !isFinite(s.z)) return false;
   player.x = s.x; player.z = s.z; player.y = isFinite(s.y) ? s.y : groundAt(s.x, s.z);
   player.vy = 0; player.face = s.face || 0; cam.yaw = s.yaw || 0;
@@ -1135,22 +1133,56 @@ function loadGame() {
   return true;
 }
 
+// Panels with a text box or a scrolling list: keep their touches away from the game's window handlers,
+// which call preventDefault (that would block typing, scrolling and clicks).
+function keepNativeTouch(el) {
+  for (const type of ['touchstart', 'touchmove']) el.addEventListener(type, e => e.stopPropagation(), { passive: true });
+}
+
 // ---------- Home screen ----------
-// The world keeps running behind the title; the camera slowly circles the hero until PLAY (new game) or LOAD (saved game) is pressed.
+// The world keeps running behind the title; the camera slowly circles the hero until PLAY (new game) or a save from the LOAD list is picked.
 let started = false;
 {
   const home = document.getElementById('home'), help = document.getElementById('home-help'), loadBtn = document.getElementById('home-load');
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
-  loadBtn.style.display = hasSave() ? 'block' : 'none';
-  const begin = useSave => {
-    if (started || !heroReady) return;
-    const loaded = useSave && loadGame();
+  const refreshLoad = () => { loadBtn.style.display = (listSaves() || []).length ? 'block' : 'none'; };
+  refreshLoad();
+  const begin = data => {
+    if (started || !heroReady) return false;
+    const loaded = !!data && loadGame(data);
+    if (data && !loaded) return false;
     started = true; home.classList.add('gone'); document.body.classList.remove('home');
     cam.elev = 0.35; if (!loaded) cam.yaw = player.face + Math.PI;
     setTimeout(() => { home.style.display = 'none'; }, 700);
+    return true;
   };
-  tap(document.getElementById('home-play'), () => begin(false));
-  tap(loadBtn, () => begin(true));
+  const loadPanel = document.getElementById('load-panel'), loadList = document.getElementById('load-list');
+  const closeLoad = () => { loadPanel.classList.remove('open'); refreshLoad(); };
+  const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
+  function renderSaves() {   // newest first
+    const list = (listSaves() || []).slice().reverse();
+    loadList.textContent = '';
+    if (!list.length) loadList.append(el('p', 'save-empty', 'NO SAVED GAMES'));
+    for (const s of list) {
+      const row = el('div', 'save-row'), pick = el('button', 'save-pick'), del = el('button', 'save-del', 'DELETE');
+      const d = s.data || {}, when = d.time ? new Date(d.time).toLocaleString() : '';
+      pick.append(el('b', '', s.name), el('small', '', [when, '\u25cf ' + (d.coins | 0)].filter(Boolean).join('  \u2022  ')));
+      pick.addEventListener('click', () => { if (begin(s.data)) closeLoad(); });
+      // deleting takes two taps: DELETE, then SURE? within three seconds
+      let armed = 0;
+      del.addEventListener('click', () => {
+        if (armed && Date.now() - armed > 350) { deleteSave(s.id); renderSaves(); return; }
+        if (armed) return;
+        armed = Date.now(); del.textContent = 'SURE?'; del.classList.add('armed');
+        setTimeout(() => { armed = 0; del.textContent = 'DELETE'; del.classList.remove('armed'); }, 3000);
+      });
+      row.append(pick, del); loadList.append(row);
+    }
+  }
+  keepNativeTouch(loadPanel);
+  tap(document.getElementById('home-play'), () => begin(null));
+  tap(loadBtn, () => { renderSaves(); loadPanel.classList.add('open'); });
+  document.getElementById('load-close').addEventListener('click', closeLoad);
   tap(document.getElementById('home-howto'), () => help.classList.add('open'));
   tap(document.getElementById('help-close'), () => help.classList.remove('open'));
 }
@@ -1163,26 +1195,49 @@ let paused = false;
   const setPause = on => {
     if (on && !started) return;
     paused = on; pPanel.classList.toggle('open', on);
-    if (on) { document.getElementById('exit-box').style.display = 'none'; document.getElementById('pause-main').style.display = 'flex'; }
+    if (on && saveBox.style.display !== 'flex') { exitBox.style.display = 'none'; pauseMain.style.display = 'flex'; }   // a half-typed save name survives switching apps
+    if (!on) { saveBox.style.display = 'none'; pPanel.classList.remove('naming'); saveName.blur(); }
     if (!on) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; }
   };
+  const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
+  const saveBox = document.getElementById('save-box'), saveName = document.getElementById('save-name'), saveOk = document.getElementById('save-ok');
   tap(pBtn, () => setPause(true));
   tap(document.getElementById('pause-resume'), () => setPause(false));
-  const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
   const flash = (el, txt, ms = 1600) => { const old = el.dataset.t || (el.dataset.t = el.textContent); el.textContent = txt; clearTimeout(el._to); el._to = setTimeout(() => { el.textContent = old; }, ms); };
-  const doSave = btn => { const ok = saveGame(); flash(btn, ok ? 'SAVED \u2713' : "CAN'T SAVE HERE"); return ok; };
+  // SAVE and SAVE & EXIT both ask for a name first; the next number is already filled in
+  let exitAfter = false, saving = false;
+  const openSave = (from, thenExit) => {
+    if (!canSave()) { flash(from, "CAN'T SAVE HERE"); return; }
+    exitAfter = thenExit; saving = false;
+    saveName.value = nextName();
+    saveOk.textContent = saveOk.dataset.t = thenExit ? 'SAVE & EXIT' : 'SAVE';
+    pauseMain.style.display = exitBox.style.display = 'none'; saveBox.style.display = 'flex'; pPanel.classList.add('naming');
+  };
+  const closeSave = () => { saveName.blur(); saveBox.style.display = 'none'; pPanel.classList.remove('naming'); pauseMain.style.display = 'flex'; };
+  const confirmSave = () => {
+    if (saving) return;
+    const r = saveGame(saveName.value);
+    if (r !== 'ok') { flash(saveOk, r === 'used' ? 'NAME ALREADY USED' : "CAN'T SAVE HERE"); return; }
+    saving = true; saveName.blur(); clearTimeout(saveOk._to); saveOk.textContent = 'SAVED \u2713';
+    setTimeout(() => { if (exitAfter) exitGame(); else if (saveBox.style.display === 'flex') closeSave(); }, 700);
+  };
+  keepNativeTouch(saveBox);
+  saveOk.addEventListener('click', confirmSave);
+  document.getElementById('save-back').addEventListener('click', closeSave);
+  saveName.addEventListener('focus', () => saveName.select());
+  saveName.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') confirmSave(); });
   async function exitGame() {   // closes the Android app; in a browser it goes back to the title screen
     try { const { App } = await import('@capacitor/app'); await App.exitApp(); return; } catch (e) { /* not running inside the app */ }
     try { window.close(); } catch (e) {}
     location.reload();
   }
-  tap(saveBtn, () => doSave(saveBtn));
+  tap(saveBtn, () => openSave(saveBtn, false));
   tap(document.getElementById('pause-exit'), () => { pauseMain.style.display = 'none'; exitBox.style.display = 'flex'; });
   tap(document.getElementById('exit-back'), () => { exitBox.style.display = 'none'; pauseMain.style.display = 'flex'; });
-  tap(document.getElementById('exit-save'), () => { if (doSave(document.getElementById('exit-save'))) setTimeout(exitGame, 500); });
+  tap(document.getElementById('exit-save'), () => openSave(document.getElementById('exit-save'), true));
   tap(document.getElementById('exit-now'), exitGame);
   document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
-  addEventListener('keydown', e => { if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused); });
+  addEventListener('keydown', e => { if (e.target !== saveName && (e.code === 'Escape' || e.code === 'KeyP')) setPause(!paused); });
 }
 
 function tick(now) {
