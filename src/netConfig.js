@@ -2,6 +2,7 @@
 // mobile data: the game data then goes through the relay.
 // TURN_API: the "get credentials" address of a TURN provider that returns a list of ICE servers, for Metered:
 //   https://YOUR-APP.metered.live/api/v1/turn/credentials?apiKey=YOUR_API_KEY
-// TURN: or fixed entries, e.g. { urls: 'turn:relay.example.com:443?transport=tcp', username: '...', credential: '...' }
-export const TURN_API = '';
-export const TURN = [];
+// This repository is public, so the address (it holds a key) is not written here: put it in the repository secret
+// TURN_API (Settings -> Secrets and variables -> Actions) and the APK build adds it.
+export const TURN_API = (import.meta.env || {}).VITE_TURN_API || '';
+export const TURN = [];      // or fixed entries: { urls: 'turn:relay.example.com:443', username: '...', credential: '...' }
