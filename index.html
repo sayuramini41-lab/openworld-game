@@ -71,6 +71,9 @@
     #help-box { width: min(86vw, 440px); max-height: 86vh; overflow: auto; box-sizing: border-box; padding: 16px 20px; border-radius: 18px; background: rgba(32,26,20,.96); border: 2px solid #c9a46a; text-align: left; font: 14px/1.5 sans-serif; box-shadow: 0 0 24px #000; }
     #help-box h3 { margin: 0 0 8px; text-align: center; font: bold 17px Georgia, serif; letter-spacing: 3px; color: #f0d9a8; }
     #help-box p { margin: 5px 0; } #help-box b { color: #ffd84a; }
+    #help-wrap { position: relative; }
+    #help-x { position: absolute; top: -12px; right: -12px; z-index: 1; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: #d62a1f; color: #fff; font: bold 20px sans-serif; box-shadow: 0 2px 8px #000; cursor: pointer; }
+    #help-x:active { transform: scale(.92); filter: brightness(1.3); }
     #home-ver { position: absolute; bottom: calc(8px + env(safe-area-inset-bottom)); font: 11px sans-serif; color: rgba(255,255,255,.5); }
     /* ---- Pause / Resume ---- */
     #btn-pause:active { transform: scale(.92); filter: brightness(1.3); }
@@ -209,7 +212,7 @@
       <div id="load-list"></div>
       <button class="home-btn alt" id="load-close">BACK</button>
     </div></div>
-    <div id="home-help"><div id="help-box">
+    <div id="home-help"><div id="help-wrap"><button id="help-x" aria-label="Close">&#x2715;</button><div id="help-box">
       <h3>HOW TO PLAY</h3>
       <p><b>Joystick</b> &ndash; walk. <b>RUN</b> &ndash; sprint. <b>JUMP</b> &ndash; jump.</p>
       <p><b>PUNCH / KICK</b> &ndash; hold the joystick in a direction and press: 8 different punches and 8 different kicks.</p>
@@ -224,7 +227,7 @@
       <p><b>Save / Load</b> &ndash; pause, then SAVE: every save gets its own name (001, 002, 003 &hellip; or type one). LOAD on the title screen lists them; DELETE (tap twice) removes one.</p>
       <p><b>+ button</b> &ndash; change the hero's clothes (Akatsuki coat, Japanese, Military). Your choice is remembered.</p>
       <button class="home-btn alt" id="help-close" style="margin-top:12px">BACK</button>
-    </div></div>
+    </div></div></div>
   </div>
   <div class="btn" id="btn-aim"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8.5"/><path d="M16 2v8M16 22v8M2 16h8M22 16h8"/></svg><span id="aim-label">AUTO</span></div>
   <div id="xhair"></div>

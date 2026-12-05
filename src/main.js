@@ -1184,7 +1184,8 @@ let started = false;
   tap(loadBtn, () => { renderSaves(); loadPanel.classList.add('open'); });
   document.getElementById('load-close').addEventListener('click', closeLoad);
   tap(document.getElementById('home-howto'), () => help.classList.add('open'));
-  tap(document.getElementById('help-close'), () => help.classList.remove('open'));
+  keepNativeTouch(help);   // so the long help text can be scrolled
+  for (const id of ['help-x', 'help-close']) document.getElementById(id).addEventListener('click', () => help.classList.remove('open'));
 }
 
 // ---------- Pause / Resume ----------
