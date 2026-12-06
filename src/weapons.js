@@ -99,10 +99,17 @@ export function makeWeapon(id) {
 
 // keep a weapon model in the right hand of a character. swing: 0..1 progress, or -1 when not attacking
 const _p = new THREE.Vector3();
-export function holdWeapon(mesh, parent, rig, id, swing) {
+const _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
+export function holdWeapon(mesh, parent, rig, id, swing, bladeDir) {
   const hand = rig?.bones?.RightHand;
   if (hand) { hand.getWorldPosition(_p); parent.worldToLocal(_p); mesh.position.copy(_p); }
   else mesh.position.set(-0.45, 0.95, 0.15);
+  if (bladeDir) {   // sword fighting: the blade points along the pose direction (hero space: x left, y up, z forward)
+    _d.set(bladeDir[0], bladeDir[1], bladeDir[2]).normalize();
+    mesh.quaternion.setFromUnitVectors(_up, _d);
+    return;
+  }
+  mesh.quaternion.identity();
   const w = WEAPONS[id];
   let tilt = 0.9;                                          // resting: pointing forward and up
   if (w && !w.melee) tilt = id === 'bow' ? 0 : 1.57;        // bow upright, guns level

@@ -95,6 +95,7 @@ export async function loadHero(parent) {
 
   let guardW = 0, guardT = 0;   // fighting stance (bouncing) held for a few seconds after the last blow
   function fightPose(dt, s) {
+    if (s.sword) { guardW = 0; return; }   // the katana pose (applied in update) owns the body
     if (s.strike) {
       const { move, p, hitP } = s.strike, k = samplePose(move.id, p, hitP);
       if (!k) return;
@@ -102,7 +103,7 @@ export async function loadHero(parent) {
       applyPose(k, guardW);
       return;
     }
-    const still = !s.moving && s.onGround && !s.fire && !(s.swing >= 0);
+    const still = !s.moving && s.onGround && !s.fire && !(s.swing >= 0) && !s.sword;
     guardT -= dt;
     guardW = Math.max(0, guardW - dt * (!still ? 9 : guardT > 0 ? 0 : 3.5));
     if (guardW > 0.01) { applyPose(stancePose(guardT), guardW); idleT = 0; }
@@ -197,7 +198,7 @@ export async function loadHero(parent) {
       aimBone(rFore, rHand, aimDir, fireW);
     }
     // Full-body weapon swing: the torso, hips, legs and free arm follow through with the weapon arm.
-    if (s.swing >= 0 && rArm && rFore && rHand) {
+    if (s.swing >= 0 && !s.sword && rArm && rFore && rHand) {
       parent.updateWorldMatrix(true, false);
       const p = Math.max(0, Math.min(1, s.swing));
       const drive = Math.sin(Math.PI * p);
@@ -223,6 +224,28 @@ export async function loadHero(parent) {
         aimBone(B.LeftUpLeg, B.LeftLeg, hd(0, -0.88, -0.48), 0.28 * drive);
         aimBone(B.LeftLeg, B.LeftFoot, hd(0, -1, 0.08), 0.18 * drive);
       }
+    }
+
+    // Katana combo (swordCombat.js): s.sword = { dir, twist, lean, drive }. The blade arm follows `dir`; torso, hips,
+    // legs and the free hand follow with it so each slash is a whole-body action.
+    if (s.sword && rArm && rFore && rHand && runReady) {
+      parent.updateWorldMatrix(true, false);
+      const { dir, twist, lean, drive } = s.sword;
+      const sd = hd(dir[0], dir[1], dir[2]);
+      aimBone(B.Hips, B.Spine, hd(Math.sin(twist) * 0.22, Math.cos(lean), Math.sin(lean)), 0.45 * drive);
+      aimBone(B.Spine, B.Spine1, hd(Math.sin(twist), Math.cos(lean), Math.sin(lean)), 0.8 * drive);
+      aimBone(B.Spine1, B.Spine2, hd(Math.sin(twist) * 0.8, 1, 0.08 + Math.max(0, lean) * 0.3), 0.7 * drive);
+      if (B.Neck && B.Head) aimBone(B.Neck, B.Head, hd(-Math.sin(twist) * 0.2, 1, 0.12), 0.35 * drive);
+      aimBone(rArm, rFore, sd, 0.98);
+      aimBone(rFore, rHand, sd, 0.98);
+      // free hand supports the grip (two-handed feel): reaches toward the sword hand
+      aimBone(B.LeftArm, B.LeftForeArm, hd(-0.1 + Math.sin(twist) * 0.2, 0.15, 0.95), 0.8 * Math.max(drive, 0.35));
+      aimBone(B.LeftForeArm, B.LeftHand, hd(-0.25, 0.1, 1), 0.75 * Math.max(drive, 0.35));
+      // staggered stance, knees bent, weight on the front leg
+      aimBone(B.RightUpLeg, B.RightLeg, hd(-0.05, -0.9, 0.42), 0.55 * Math.max(drive, 0.4));
+      aimBone(B.RightLeg, B.RightFoot, hd(0, -0.98, 0.18), 0.35 * Math.max(drive, 0.4));
+      aimBone(B.LeftUpLeg, B.LeftLeg, hd(0.05, -0.85, -0.5), 0.5 * Math.max(drive, 0.4));
+      aimBone(B.LeftLeg, B.LeftFoot, hd(0, -1, -0.1), 0.3 * Math.max(drive, 0.4));
     }
 
     // punch / kick / guard: keyframed full-body pose (fightPoses.js). s.strike = { move, p, hitP }
