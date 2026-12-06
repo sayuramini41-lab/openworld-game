@@ -1,6 +1,7 @@
 // Animated player character (Ready Player Me / Mixamo rig, ~16k tris, 1.7MB).
 // Clips inside hero.glb: pose, walk, salute, sit, shakehand, cough.
-// idle  -> standing frame from the walk clip + random idle emotes (salute / cough)
+// (cough is not used: on this rig it tips the whole body over, so the hero fell flat and got up again)
+// idle  -> standing frame from the walk clip + a salute now and then
 // move  -> "walk" clip, speed-scaled (walk / run)
 // air   -> walk frozen in mid-stride
 // fire  -> right arm is pointed forward procedurally, gun shown in hand
@@ -55,7 +56,7 @@ export async function loadHero(parent) {
   if (walk) walk.play();
   if (idle) idle.setEffectiveWeight(1);
   if (walk) walk.setEffectiveWeight(0);
-  ['salute', 'cough'].forEach(n => { if (act[n]) { act[n].setLoop(THREE.LoopOnce, 1); act[n].clampWhenFinished = true; } });
+  if (act.salute) { act.salute.setLoop(THREE.LoopOnce, 1); act.salute.clampWhenFinished = true; }
 
   const bones = {};
   model.traverse(o => { if (o.isBone) bones[o.name.replace(/_\d+$/, '').replace(/^mixamorig:?/, '')] = o; });
@@ -72,7 +73,7 @@ export async function loadHero(parent) {
   const RUN_HZ = 2.8, tmpD = new THREE.Vector3();
   // direction given in hero space (x = hero's left, y up, z forward) -> world
   const hd = (x, y, z) => tmpD.set(x, y, z).normalize().transformDirection(parent.matrixWorld);
-  let wWalk = 0, fireW = 0, idleT = 0, emote = null, emoteCount = 0, walkT = 0;
+  let wWalk = 0, fireW = 0, idleT = 0, emote = null, walkT = 0;
   const aimDir = new THREE.Vector3(), handP = new THREE.Vector3();
 
   // lowest foot height in hero space
@@ -152,11 +153,10 @@ export async function loadHero(parent) {
     if (idle) idle.setEffectiveWeight(emote ? 0 : Math.max(0, 1 - (!s.onGround ? 1 : wWalk)));
 
     // idle emotes every few seconds of standing still
-    if (!emote && idleT > 6 + (emoteCount % 2) * 2) {
-      const name = emoteCount % 2 ? 'cough' : 'salute';
-      const a = act[name];
+    if (!emote && idleT > 12) {
+      const a = act.salute;
       if (a) { a.reset().setEffectiveWeight(1).fadeIn(0.25).play(); emote = a; }
-      emoteCount++; idleT = 0;
+      idleT = 0;
     }
     if (emote && !emote.isRunning()) { emote.fadeOut(0.25); emote = null; }
     if (emote) { idle && idle.setEffectiveWeight(0); }
