@@ -34,6 +34,7 @@ import { loadLion, LION } from './lion.js';
 import { createRpg, createStamina } from './rpg.js';
 import { addHeroPanel } from './heroPanel.js';
 import { listSaves, addSave, deleteSave, nextName } from './saves.js';
+import { createAudio } from './audio.js';
 
 // ---------- Renderer / Scene ----------
 const SKY = 0x87ceeb;
@@ -233,6 +234,9 @@ const cam = { yaw: 0, elev: 0.35, dist: 5.5 };
 // elev: ELEV_MIN = looking almost straight up at the sky, ELEV_MAX = looking almost straight down on the player
 const ELEV_MIN = -1.4, ELEV_MAX = 1.45, ELEV_LOW = 0.05;   // below ELEV_LOW the camera stays put and tilts upwards
 const input = { mx: 0, mz: 0, jump: false, sprint: false, fire: false };
+// sound (src/audio.js): browsers only start audio after a tap, so unlock it on the first touch / click / key
+const audio = createAudio();
+for (const ev of ['touchstart', 'pointerdown', 'click', 'keydown']) addEventListener(ev, () => audio.unlock(), { passive: true });
 
 // ---------- Temple sanctum + eagle power ----------
 let inSanctum = false, eaglePower = false, eagleForm = false, fading = false, eagle = null;
@@ -280,6 +284,7 @@ function lionAttack() {
   }
   if (best) player.face = Math.atan2(best.x - player.x, best.z - player.z);
   bite = { t: 0.2, target: best }; pounces++;
+  audio.play('roar', 0.3);
   lion.attack();
 }
 function lionStep(dt) {
@@ -322,6 +327,7 @@ function updateFormBtn() {
 function cycleForm() {
   if (inSanctum || fading || FORMS().length < 2) return;
   const to = nextForm();
+  audio.play(to === 'eagle' ? 'screech' : to === 'lion' ? 'roar' : 'form', 0.3);
   if (to === 'eagle') setEagle(true);          // (switching into a form turns the other one off)
   else if (to === 'lion') setLion(true);
   else { setEagle(false); setLion(false); }
@@ -408,6 +414,7 @@ let toastT = 0;
 function gainXp(kind, n = 1) {
   const up = rpg.reward(kind, n);
   if (up) {
+    audio.play('levelup');
     applyStats(); setHp(MAX_HP); stamina.value = rpg.maxStamina();
     toastEl.textContent = 'LEVEL UP!  Lv ' + rpg.level + '   +' + up * 3 + ' STAT POINTS';
     toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = 0; }, 2800);
@@ -446,7 +453,8 @@ let lastHurtBy = 'guard';
 function hurtPlayer(dmg, fx, fz, src = 'guard') {
   lastHurtBy = src;
   const taken = rpg.hurt(dmg);   // defense softens the blow, agility may dodge it
-  if (!taken) { invT = 0.5; setTimeout(() => say('DODGED!', 0.8), 0); return; }
+  if (!taken) { invT = 0.5; audio.play('dodge'); setTimeout(() => say('DODGED!', 0.8), 0); return; }
+  audio.play('hurt');
   setHp(hp - taken); invT = 0.8; hpIdleT = 0;
   hurtEl.style.opacity = 1; setTimeout(() => { hurtEl.style.opacity = 0; }, 120);
   striker.cancel(); swordCombo.cancel(); combo.reset();
@@ -458,6 +466,7 @@ function hurtPlayer(dmg, fx, fz, src = 'guard') {
 const lastSafe = { x: player.x, z: player.z }; let safeT = 0;
 function defeatedByCroc() {
   if (fading) return;
+  audio.play('defeat');
   say('A CROCODILE GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
   teleport(() => {
     setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
@@ -467,6 +476,7 @@ function defeatedByCroc() {
 }
 function defeatedByZombie() {
   if (fading) return;
+  audio.play('defeat');
   say('THE ZOMBIES GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
   teleport(() => {
     setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
@@ -477,6 +487,7 @@ function defeatedByZombie() {
 }
 function defeatedByGuard() {
   if (fading) return;
+  audio.play('defeat');
   say('DEFEATED  -  THE GUARDIAN HEALS', 3);
   teleport(() => {
     setHp(MAX_HP); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
@@ -486,6 +497,7 @@ function defeatedByGuard() {
   });
 }
 function onGuardDefeated() {
+  audio.play('victory');
   gainXp('guard');
   sanctum.setSealed(false);
   combo.reset();
@@ -496,18 +508,18 @@ function resolveStrike(move) {
   const blow = rpg.strike(move.dmg), crit = blow.crit ? 'CRITICAL!  ' : '';   // level, strength and mastery
   if (crocs && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const ch = crocs.hitMelee(player.x, player.z, player.face, move.range, blow.dmg);
-    if (ch) { striker.freeze(); say(crit + (ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT'), 1); return; }
+    if (ch) { striker.freeze(); audio.play(blow.crit ? 'crit' : 'hit'); say(crit + (ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT'), 1); return; }
   }
   if (zombies && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, blow.dmg);
-    if (zh) { striker.freeze(); say(crit + (zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT'), 1); return; }
+    if (zh) { striker.freeze(); audio.play(blow.crit ? 'crit' : 'hit'); say(crit + (zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT'), 1); return; }
   }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
   if (Math.hypot(dx, dz) - guard.radius > move.range || Math.abs(guard.y - player.y) > 2.5) return;   // missed
   const res = guard.hurt(blow.dmg * combo.hit(), move, player.x, player.z);
   if (!res) return;
-  striker.freeze();
+  striker.freeze(); audio.play(blow.crit ? 'crit' : 'hit');
   comboEl.textContent = crit + (combo.n >= 2 ? 'COMBO x' + combo.n : move.name);
   comboEl.style.opacity = 1; comboShow = 1;
   if (res.killed) onGuardDefeated();
@@ -548,6 +560,7 @@ function tryStrike(kind) {
   const grabKick = kind === 'kick' && dir === 'fwd' && performance.now() - lastPunchAt < 500;
   const move = grabKick ? GRAB_AND_KICK : (kind === 'kick' ? kickSequence.peek(dir) : pickMove(kind, dir));
   if (!striker.start(move, true)) return;   // true: may cancel into the next move after a hit (combos)
+  audio.play(kind === 'kick' ? 'kick' : 'punch', 0.05);
   if (kind === 'kick') {
     if (grabKick) lastPunchAt = -Infinity;
     else kickSequence.commit(dir);
@@ -778,7 +791,7 @@ const meatEl = document.getElementById('meat');
 const eatMeat = () => {
   if (meat <= 0) { say('NO MEAT  -  HUNT A DEER', 1.4); return; }
   if (hp >= MAX_HP) { say('HEALTH IS ALREADY FULL', 1.4); return; }
-  meat -= 1; meatEl.textContent = 'MEAT: ' + meat; setHp(hp + 30); say('YOU ATE MEAT  +30 HEALTH', 1.6);
+  meat -= 1; meatEl.textContent = 'MEAT: ' + meat; audio.play('eat'); setHp(hp + 30); say('YOU ATE MEAT  +30 HEALTH', 1.6);
 };
 meatEl.parentElement.addEventListener('touchstart', e => { e.preventDefault(); eatMeat(); }, { passive: false });
 meatEl.parentElement.addEventListener('click', eatMeat);
@@ -850,7 +863,7 @@ function updateCoins(dt) {
     c.mesh.position.y = c.y + 0.9 + Math.sin(c.time * 4) * 0.1; c.mesh.rotation.y += dt * 3;
     if (Math.hypot(c.x - player.x, c.z - player.z) < 2.6 && Math.abs(c.y - player.y) < 3) {
       scene.remove(c.mesh); coinPickups.splice(i, 1);
-      setCoins(coins + 1); bagPulse(); say('COIN +1', 1.2);
+      setCoins(coins + 1); bagPulse(); audio.play('coin'); say('COIN +1', 1.2);
     }
   }
 }
@@ -939,6 +952,7 @@ function equip(i) {
 weaponBtn.addEventListener('touchstart', e => { e.preventDefault(); equip((slot + 1) % owned.length); }, { passive: false });
 updateAimBtn();
 function pickUp(id) {
+  audio.play('pickup');
   owned.push(id);
   bagWeapons.textContent = 'WEAPONS: PISTOL' + owned.filter(Boolean).map(w => ', ' + WEAPONS[w].name).join('');
   equip(owned.length - 1);
@@ -956,6 +970,7 @@ const arrowGeo = (() => {   // shaft + head + fletching, pointing along +Z
 const arrowMat = new THREE.MeshLambertMaterial({ color: 0xcaa56a, emissive: 0x332211 });
 function shoot(dirx, dirz, w, lock, pitch) {   // pitch (radians) is only given in manual-aim mode
   let b;
+  audio.play(w.arrow ? 'arrow' : 'shoot', 0.05);
   if (w.arrow) {
     b = new THREE.Mesh(arrowGeo, arrowMat);
     b.rotation.y = Math.atan2(dirx, dirz);
@@ -1341,6 +1356,7 @@ let started = false;
     const loaded = !!data && loadGame(data);
     if (data && !loaded) return false;
     started = true; home.classList.add('gone'); document.body.classList.remove('home');
+    audio.unlock(); audio.startAmbient(); audio.play('click');
     cam.elev = 0.35; if (!loaded) cam.yaw = player.face + Math.PI;
     setTimeout(() => { home.style.display = 'none'; }, 700);
     return true;
@@ -1384,6 +1400,7 @@ let paused = false, resume = () => {};
   const tap = (el, fn) => { el.addEventListener('touchstart', e => { e.preventDefault(); fn(); }, { passive: false }); el.addEventListener('click', fn); };
   const setPause = on => {
     if (on && !started) return;
+    audio.setPaused(on);   // silence while the pause menu is open or the app is in the background
     heroUi.panel.classList.remove('open');
     paused = on; pPanel.classList.toggle('open', on);
     if (on && saveBox.style.display !== 'flex') { exitBox.style.display = 'none'; pauseMain.style.display = 'flex'; }   // a half-typed save name survives switching apps
@@ -1393,6 +1410,10 @@ let paused = false, resume = () => {};
   const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
   const saveBox = document.getElementById('save-box'), saveName = document.getElementById('save-name'), saveOk = document.getElementById('save-ok');
   const gfxBtn = document.getElementById('pause-quality');
+  const sndBtn = document.getElementById('pause-sound');
+  const sndLabel = () => { sndBtn.textContent = 'SOUND: ' + (audio.muted ? 'OFF' : 'ON'); };
+  sndLabel();
+  tap(sndBtn, () => { audio.setMuted(!audio.muted); sndLabel(); audio.play('click'); });
   const gfxLabel = () => { gfxBtn.textContent = 'GRAPHICS: ' + gfx.mode.toUpperCase(); };
   gfxLabel();
   tap(gfxBtn, () => {   // AUTO -> HIGH -> LOW -> AUTO
@@ -1545,7 +1566,7 @@ function tick(now) {
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.onGround = true; }
     else player.onGround = false;
   } else {
-    if (input.jump && player.onGround && !fading && !striker.active) { player.vy = lionForm ? LION.jump : 9; player.onGround = false; }
+    if (input.jump && player.onGround && !fading && !striker.active) { player.vy = lionForm ? LION.jump : 9; player.onGround = false; audio.play('jump'); }
     // stay glued to the ground when walking downhill instead of floating off it
     if (player.onGround && player.y > ground && player.y - ground < 0.7) player.y = ground;
     player.vy -= 25 * dt;
@@ -1570,8 +1591,8 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = curW;
-      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(stickDir(input.mx, input.mz)); }
-      else if (w.melee) { swingT = 0; swingHit = false; }
+      if (w.melee && owned[slot] === 'katana') { if (!striker.active) { swordCombo.press(stickDir(input.mx, input.mz)); audio.play('slash', 0.12); } }
+      else if (w.melee) { swingT = 0; swingHit = false; audio.play('whoosh', 0.1); }
       else shoot(aimX, aimZ, w, lockT, aimPitch);
       fireCd = owned[slot] === 'katana' ? 0.03 : w.cd;
     }
@@ -1687,7 +1708,11 @@ function tick(now) {
   if (swordCombo.move && swordCombo.move.spin) {   // spin / twin-arc slashes: a full turn that ends facing the target at impact
     const e = Math.min(1, swordCombo.p / swordCombo.hitP); spin += Math.PI * 2 * e * e * (3 - 2 * e); }
   hero.rotation.y = player.face + spin;
-  if (moving && player.onGround) walkT += dt * (running ? 14 : 9);
+  if (moving && player.onGround) {
+    const before = Math.floor(walkT / Math.PI);
+    walkT += dt * (running ? 14 : 9);
+    if (Math.floor(walkT / Math.PI) !== before && !inSanctum && !eagleForm) audio.play('step', 0.12);   // a footfall every half stride
+  }
   const weaponId = owned[slot];
   const melee = !!weaponId && !!WEAPONS[weaponId].melee;
   const swordP = swordCombo.active ? swordPose(swordCombo.move, swordCombo.p, swordCombo.hitP) : null;
