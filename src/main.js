@@ -26,7 +26,7 @@ import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
-import { SwordCombo, swordPose, lungeSpeed } from './swordCombat.js';
+import { SwordCombo, SWORD_TECHNIQUES, swordPose, lungeSpeed } from './swordCombat.js';
 import { createSlashTrail } from './slashTrail.js';
 import { addFlora } from './flowers.js';
 import { loadLion, LION } from './lion.js';
@@ -555,6 +555,16 @@ let lookId = null, lookX = 0, lookY = 0;
 
 const onUI = t => t.target && t.target.closest && t.target.closest('.btn, .ui');
 
+const joyLabel = document.getElementById('joy-label'), joyArrows = [...joyBase.querySelectorAll('i[data-dir]')];
+let swordMode = false;
+// katana mode: glow the arrow in the held direction and name the technique it will throw
+function joyHint() {
+  const dir = swordMode && (input.mx || input.mz) ? stickDir(input.mx, input.mz) : null;
+  for (const a of joyArrows) a.classList.toggle('on', a.dataset.dir === dir);
+  joyLabel.classList.toggle('show', !!dir);
+  if (dir) joyLabel.textContent = (SWORD_TECHNIQUES[dir] || SWORD_TECHNIQUES.neutral).name;
+}
+function setSwordMode(on) { swordMode = on; joyBase.classList.toggle('sword', on); joyHint(); }
 function joyUpdate(t) {
   let dx = t.clientX - joyCx, dy = t.clientY - joyCy;
   const len = Math.hypot(dx, dy);
@@ -563,6 +573,7 @@ function joyUpdate(t) {
   if (Math.hypot(nx, ny) < 0.1) { nx = 0; ny = 0; }
   input.mx = nx; input.mz = ny;
   joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joyHint();
 }
 
 addEventListener('touchstart', e => {
@@ -599,7 +610,7 @@ const endTouch = e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
       joyId = null; input.mx = 0; input.mz = 0;
-      joyKnob.style.transform = '';
+      joyKnob.style.transform = ''; joyHint();
     } else if (t.identifier === lookId) {
       lookId = null;
     }
@@ -902,6 +913,7 @@ function equip(i) {
   const id = owned[slot];
   if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
   swingT = -1; swordCombo.cancel(); slashTrail.clear();
+  setSwordMode(id === 'katana');
   if (id === 'katana') say('KATANA: JOYSTICK DIRECTION + ATTACK = 9 DIFFERENT SLASHES', 3.5);
   weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
   weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns

@@ -116,6 +116,21 @@
     #joy-base .ad { left: 50%; bottom: 5%; margin-left: calc(-15 * var(--p)); border-top: calc(21 * var(--p)) solid #e8ebf2; border-bottom-width: 0; }
     #joy-base .al { top: 50%; left: 5%; margin-top: calc(-15 * var(--p)); border-right: calc(21 * var(--p)) solid #e8ebf2; border-left-width: 0; }
     #joy-base .ar { top: 50%; right: 5%; margin-top: calc(-15 * var(--p)); border-left: calc(21 * var(--p)) solid #e8ebf2; border-right-width: 0; }
+    /* katana mode: the circle shows all 8 directions (Shadow Fight style); the held direction glows and its technique is named above */
+    #joy-base { --jw: max(110px, calc(300 * var(--p))); }
+    #joy-base i.d { display: none; left: 50%; top: 50%; margin-left: calc(-12 * var(--p)); margin-top: calc(-9 * var(--p)); border-width: calc(12 * var(--p)); border-top-width: 0; border-bottom: calc(17 * var(--p)) solid #e8ebf2; }
+    #joy-base i.dur { transform: rotate(45deg) translateY(calc(var(--jw) * -0.36)); }
+    #joy-base i.ddr { transform: rotate(135deg) translateY(calc(var(--jw) * -0.36)); }
+    #joy-base i.ddl { transform: rotate(225deg) translateY(calc(var(--jw) * -0.36)); }
+    #joy-base i.dul { transform: rotate(315deg) translateY(calc(var(--jw) * -0.36)); }
+    #joy-base.sword { border-color: rgba(255,200,110,.85); box-shadow: 0 0 14px rgba(255,170,60,.45), inset 0 0 16px rgba(0,0,0,.45); }
+    #joy-base.sword i.d { display: block; }
+    #joy-base.sword i { opacity: .75; }
+    #joy-base.sword i.on { opacity: 1; filter: drop-shadow(0 0 6px #ffb347); border-bottom-color: #ffb347; }
+    #joy-base.sword i.au.on { border-bottom-color: #ffb347; } #joy-base.sword i.ad.on { border-top-color: #ffb347; border-bottom-color: transparent; }
+    #joy-base.sword i.al.on { border-right-color: #ffb347; border-bottom-color: transparent; } #joy-base.sword i.ar.on { border-left-color: #ffb347; border-bottom-color: transparent; }
+    #joy-label { position: absolute; left: 50%; bottom: 102%; transform: translateX(-50%); white-space: nowrap; font: 700 calc(15 * var(--p)) / 1 sans-serif; font-size: max(11px, calc(17 * var(--p))); letter-spacing: .06em; color: #ffd596; text-shadow: 0 0 6px #000, 0 0 3px #000; opacity: 0; transition: opacity .12s; pointer-events: none; }
+    #joy-base.sword #joy-label.show { opacity: 1; }
     #joy-knob { position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #7fb8ff 0%, #2f86ff 55%, #1a5fe0 100%); border: max(2px, calc(5 * var(--p))) solid #e4efff; box-sizing: border-box; box-shadow: 0 0 12px rgba(30,120,255,.8), 0 3px 6px rgba(0,0,0,.5); }
 
     /* action buttons: dark glass disc, bright coloured ring + glow, icon above the label */
@@ -331,7 +346,7 @@
     </div>
   </div>
 
-  <div id="joy-base"><i class="au"></i><i class="ad"></i><i class="al"></i><i class="ar"></i><div id="joy-knob"></div></div>
+  <div id="joy-base"><div id="joy-label"></div><i class="au" data-dir="up"></i><i class="ad" data-dir="down"></i><i class="al" data-dir="back"></i><i class="ar" data-dir="fwd"></i><i class="d dul" data-dir="upback"></i><i class="d dur" data-dir="upfwd"></i><i class="d ddl" data-dir="downback"></i><i class="d ddr" data-dir="downfwd"></i><div id="joy-knob"></div></div>
   <div class="btn" id="btn-jump"><svg viewBox="0 0 32 32"><circle class="f" cx="16" cy="6" r="2.6"/><path d="M16 10.5v8M16 12.5l-6.5-4.5M16 12.5l6.5-4.5M16 18.5l-5 7M16 18.5l5 7"/></svg><span>JUMP</span></div>
   <div class="btn" id="btn-fire"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="8.5"/><path d="M16 3v6M16 23v6M3 16h6M23 16h6"/><circle class="f" cx="16" cy="16" r="1.8"/></svg><span>FIRE</span></div>
   <div class="btn" id="btn-punch"><svg viewBox="0 0 32 32"><path class="f" d="M8 15c0-1.6 1.1-2.7 2.5-2.7h.5V10.6c0-1.4 1-2.4 2.4-2.4.5 0 .9.1 1.3.3.4-.8 1.2-1.3 2.2-1.3s1.8.5 2.2 1.3c.4-.2.8-.3 1.3-.3 1.4 0 2.5 1 2.5 2.5v2.1c1.3.3 2 1.3 2 2.8v4.4c0 3.6-2.9 6.6-6.6 6.6h-2.6C10.7 26.7 8 24.1 8 20.6V15z"/><path d="M13.4 12.2v3.4M17.7 11.2v4.4M21.9 12.4v3.2" stroke="#1c2029" stroke-width="1.6"/></svg><span>PUNCH</span></div>
