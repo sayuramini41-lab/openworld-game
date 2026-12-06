@@ -28,6 +28,7 @@ import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STI
 import { addGuard } from './guard.js';
 import { SwordCombo, SWORD_TECHNIQUES, swordPose, lungeSpeed } from './swordCombat.js';
 import { createSlashTrail } from './slashTrail.js';
+import { AdaptiveRes, MODES } from './quality.js';
 import { addFlora } from './flowers.js';
 import { loadLion, LION } from './lion.js';
 import { createRpg, createStamina } from './rpg.js';
@@ -43,7 +44,10 @@ scene.fog = new THREE.Fog(SKY, 60, 260);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 330);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+// graphics quality: AUTO lowers the 3D resolution only while the frame rate is low (see quality.js); HIGH / LOW pin it. Saved on the phone.
+let gfxSaved = 'auto'; try { gfxSaved = localStorage.getItem('gfx') || 'auto'; } catch (e) {}
+const gfx = new AdaptiveRes(devicePixelRatio, gfxSaved);
+renderer.setPixelRatio(gfx.ratio);
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
@@ -1253,7 +1257,7 @@ function updateRegion(dt) {
 
 // ---------- Loop ----------
 const hud = document.getElementById('hud');
-let last = performance.now(), frames = 0, fpsT = 0, walkT = 0;
+let last = performance.now(), frames = 0, fpsT = 0, walkT = 0, mmT = 1;
 
 function angleLerp(a, b, t) {
   let d = (b - a) % (Math.PI * 2);
@@ -1388,6 +1392,14 @@ let paused = false, resume = () => {};
   };
   const saveBtn = document.getElementById('pause-save'), exitBox = document.getElementById('exit-box'), pauseMain = document.getElementById('pause-main');
   const saveBox = document.getElementById('save-box'), saveName = document.getElementById('save-name'), saveOk = document.getElementById('save-ok');
+  const gfxBtn = document.getElementById('pause-quality');
+  const gfxLabel = () => { gfxBtn.textContent = 'GRAPHICS: ' + gfx.mode.toUpperCase(); };
+  gfxLabel();
+  tap(gfxBtn, () => {   // AUTO -> HIGH -> LOW -> AUTO
+    renderer.setPixelRatio(gfx.setMode(MODES[(MODES.indexOf(gfx.mode) + 1) % MODES.length]));
+    try { localStorage.setItem('gfx', gfx.mode); } catch (e) {}
+    gfxLabel();
+  });
   tap(pBtn, () => setPause(true));
   keepNativeTouch(heroUi.panel);
   tap(heroUi.badge, () => {
@@ -1460,8 +1472,9 @@ const coop = addCoop(scene, {
 
 function tick(now) {
   if (paused) { last = now; requestAnimationFrame(tick); return; }
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const rawDt = (now - last) / 1000, dt = Math.min(rawDt, 0.05);
   last = now;
+  { const nr = gfx.update(rawDt); if (nr !== null) renderer.setPixelRatio(nr); }
   if (!started) { input.mx = input.mz = 0; input.jump = input.fire = input.sprint = false; cam.yaw += dt * 0.15; cam.elev = 0.22; }
 
   let mx = input.mx, mz = input.mz;
@@ -1745,7 +1758,7 @@ function tick(now) {
     } else xhairEl.style.display = 'none';
   }
   renderer.render(scene, camera);
-  drawMinimap();
+  if ((mmT += dt) >= 1 / 15) { mmT = 0; drawMinimap(); }
   if (mapN) {   // the N badge rides the minimap rim at the true north (the map turns with the camera)
     const r = minimapEl.getBoundingClientRect(), rad = r.width / 2;
     mapN.style.transform = `translate(${r.left + rad + Math.sin(cam.yaw) * rad}px, ${r.top + rad - Math.cos(cam.yaw) * rad}px)`;
@@ -1754,7 +1767,7 @@ function tick(now) {
   updateRegion(dt);
 
   frames++; fpsT += dt;
-  if (fpsT >= 0.5) { hud.textContent = 'FPS: ' + Math.round(frames / fpsT); frames = 0; fpsT = 0; }
+  if (fpsT >= 0.5) { hud.textContent = 'FPS: ' + Math.round(frames / fpsT) + '  ' + gfx.mode.toUpperCase() + ' x' + gfx.ratio.toFixed(2); frames = 0; fpsT = 0; }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
