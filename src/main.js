@@ -507,9 +507,8 @@ function swordStart(move) {
   if (move.finisher) say('SKY SPLITTER!', 0.8);
 }
 function swordStrike(move) {
-  const blow = rpg.strike(WEAPONS.katana.dmg * move.dmgMul);
+  const n = swordCombo.count, blow = rpg.strike(WEAPONS.katana.dmg * move.dmgMul * (1 + 0.1 * Math.min(n - 1, 5)));   // +10% per extra hit in the combo
   const hit = meleeHit('katana', move, blow);
-  const n = swordCombo.count;
   if (hit) {
     swordCombo.freeze(move.finisher ? 0.14 : 0.07);   // hit stop
     camShake = Math.max(camShake, move.shake * 1.6);
@@ -903,6 +902,7 @@ function equip(i) {
   const id = owned[slot];
   if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
   swingT = -1; swordCombo.cancel(); slashTrail.clear();
+  if (id === 'katana') say('KATANA: JOYSTICK DIRECTION + ATTACK = 9 DIFFERENT SLASHES', 3.5);
   weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
   weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns
   updateAimBtn();
@@ -1532,7 +1532,7 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = curW;
-      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(); }
+      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(stickDir(input.mx, input.mz)); }
       else if (w.melee) { swingT = 0; swingHit = false; }
       else shoot(aimX, aimZ, w, lockT, aimPitch);
       fireCd = owned[slot] === 'katana' ? 0.03 : w.cd;
@@ -1646,6 +1646,8 @@ function tick(now) {
   let spin = 0;   // spinning back-punch / back-kick: a full turn that ends facing the target when the blow lands
   if (!rig && striker.move && striker.move.spin) {   // (the rigged hero turns inside its own strike pose)
     const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
+  if (swordCombo.move && swordCombo.move.spin) {   // spin / twin-arc slashes: a full turn that ends facing the target at impact
+    const e = Math.min(1, swordCombo.p / swordCombo.hitP); spin += Math.PI * 2 * e * e * (3 - 2 * e); }
   hero.rotation.y = player.face + spin;
   if (moving && player.onGround) walkT += dt * (running ? 14 : 9);
   const weaponId = owned[slot];

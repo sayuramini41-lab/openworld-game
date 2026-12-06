@@ -1,11 +1,14 @@
 // Plain-node checks of src/swordCombat.js:  node scripts/test-sword.mjs
 import assert from 'node:assert/strict';
-import { SWORD_MOVES, SwordCombo, swordPose, lungeSpeed, SWORD_READY } from '../src/swordCombat.js';
+import { SWORD_MOVES, SWORD_TECHNIQUES, ALL_SWORD_MOVES, SwordCombo, swordPose, lungeSpeed, SWORD_READY } from '../src/swordCombat.js';
 
 // ---- the 4 moves are well formed ----
 assert.equal(SWORD_MOVES.length, 4);
 assert.deepEqual(SWORD_MOVES.map(m => m.name), ['SLASH', 'REVERSE SLASH', 'RISING CUT', 'SKY SPLITTER']);
-for (const m of SWORD_MOVES) {
+// ---- 9 joystick directions -> 9 different techniques (like Shadow Fight 2) ----
+const DIRS9 = ['neutral', 'fwd', 'back', 'up', 'down', 'upfwd', 'upback', 'downfwd', 'downback'];
+assert.equal(new Set(DIRS9.map(d => SWORD_TECHNIQUES[d].id)).size, 9, 'every direction has its own move');
+for (const m of ALL_SWORD_MOVES) {
   assert.ok(m.windup > 0 && m.windup < m.dur, m.id + ' timing');
   for (const k of ['chamber', 'hit', 'follow']) assert.equal(m[k].length, 3, m.id + ' ' + k);
   assert.equal(m.twist.length, 3); assert.equal(m.lean.length, 3);
@@ -16,7 +19,7 @@ assert.ok(SWORD_MOVES[3].finisher && !SWORD_MOVES[0].finisher);
 
 // ---- pose: blade direction is unit length, starts and ends at ready, passes through the hit direction at impact ----
 const len = v => Math.hypot(...v);
-for (const m of SWORD_MOVES) {
+for (const m of ALL_SWORD_MOVES) {
   for (let p = 0; p <= 1.0001; p += 0.05) {
     const s = swordPose(m, p);
     assert.ok(Math.abs(len(s.dir) - 1) < 1e-6, m.id + ' unit dir at ' + p);
@@ -92,10 +95,29 @@ function run(c, secs, dt = 1 / 60, pressWhen = () => false) {
 }
 
 // ---- lunge covers the intended distance ----
-for (const m of SWORD_MOVES) {
+for (const m of ALL_SWORD_MOVES) {
   const hp = m.windup / m.dur, dt = 0.001; let dist = 0;
   for (let t = 0; t < m.dur; t += dt) dist += lungeSpeed(m, t / m.dur, hp) * dt;
   assert.ok(Math.abs(dist - m.lunge) < 0.03, `${m.id} lunge ${dist.toFixed(2)} vs ${m.lunge}`);
   assert.equal(lungeSpeed(m, hp + 0.01, hp), 0, 'no lunge after impact');
+}
+// ---- direction picks the move; moves chain into each other and count up ----
+{
+  const c = new SwordCombo();
+  for (const d of DIRS9) {
+    c.cancel(); c.cd = 0; c.press(d);
+    const r = c.update(0.01);
+    assert.equal(r.started.id, SWORD_TECHNIQUES[d].id, 'direction ' + d);
+  }
+  // fwd then down: second move is the sweep, combo count 2
+  const k = new SwordCombo();
+  k.press('fwd'); run(k, 0.25);
+  k.press('down'); const log = run(k, 0.5);
+  assert.ok(log.some(l => l[0] === 'start' && l[1] === 'sword-sweep'));
+  assert.equal(k.count, 2, 'combo counts mixed techniques');
+  // neutral chain is not advanced by directional moves
+  const n = new SwordCombo();
+  n.press('fwd'); run(n, 0.25); n.press(); run(n, 0.2);
+  assert.equal(n.move && n.move.id, 'sword-slash', 'neutral after a directional move starts the chain at hit 1');
 }
 console.log('sword tests passed');
