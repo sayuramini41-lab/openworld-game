@@ -13,25 +13,32 @@ const J = {
 };
 const mir = p => [-p[0], p[1], p[2]];
 
-// bone name -> [parent, joint position]
-const BONES = [
-  ['hips', null, J.hips], ['spine', 'hips', J.spine], ['head', 'spine', J.head],
-  ['armL', 'spine', J.shoulder], ['foreL', 'armL', J.elbow],
-  ['armR', 'spine', mir(J.shoulder)], ['foreR', 'armR', mir(J.elbow)],
-  ['thighL', 'hips', J.hip], ['shinL', 'thighL', J.knee],
-  ['thighR', 'hips', mir(J.hip)], ['shinR', 'thighR', mir(J.knee)]
-];
-// skinning segments: [bone, from, to, radius]; a vertex is pulled to the bones whose segments are nearest
-const SEGS = [
-  ['hips', [0, 232, 0], [0, 268, 0], 52], ['spine', [0, 268, 0], [0, 395, 0], 46], ['head', [0, 405, 0], [0, 485, 0], 34],
-  ...['L', 'R'].flatMap(s => {
-    const m = s === 'L' ? p => p : mir;
-    return [
-      ['arm' + s, m(J.shoulder), m(J.elbow), 24], ['fore' + s, m(J.elbow), m([97, 150, 2]), 22],
-      ['thigh' + s, m(J.hip), m(J.knee), 32], ['shin' + s, m(J.knee), m(J.ankle), 28], ['shin' + s, m(J.ankle), m(J.toe), 30]
-    ];
-  })
-];
+// A rig spec = bones + skinning segments + a softness term. makeSpec() builds one from a set of joints (any model:
+// the demon below, or the Fire Titan in thor.js), `r` holds the capsule radii of the body parts (model units).
+export function makeSpec(j, r, eps = 7) {
+  const bones = [
+    ['hips', null, j.hips], ['spine', 'hips', j.spine], ['head', 'spine', j.head],
+    ['armL', 'spine', j.shoulder], ['foreL', 'armL', j.elbow],
+    ['armR', 'spine', mir(j.shoulder)], ['foreR', 'armR', mir(j.elbow)],
+    ['thighL', 'hips', j.hip], ['shinL', 'thighL', j.knee],
+    ['thighR', 'hips', mir(j.hip)], ['shinR', 'thighR', mir(j.knee)]
+  ];
+  const segs = [
+    ['hips', ...r.hips], ['spine', ...r.spine], ['head', ...r.head],
+    ...['L', 'R'].flatMap(s => {
+      const m = s === 'L' ? p => p : mir;
+      return [
+        ['arm' + s, m(j.shoulder), m(j.elbow), r.arm], ['fore' + s, m(j.elbow), m(j.hand), r.fore],
+        ['thigh' + s, m(j.hip), m(j.knee), r.thigh], ['shin' + s, m(j.knee), m(j.ankle), r.shin], ['shin' + s, m(j.ankle), m(j.toe), r.foot]
+      ];
+    })
+  ];
+  return { J: j, BONES: bones, SEGS: segs, eps };
+}
+const DEMON = makeSpec({ ...J, hand: [97, 150, 2] }, {
+  hips: [[0, 232, 0], [0, 268, 0], 52], spine: [[0, 268, 0], [0, 395, 0], 46], head: [[0, 405, 0], [0, 485, 0], 34],
+  arm: 24, fore: 22, thigh: 32, shin: 28, foot: 30
+});
 
 function segDist(p, a, b) {
   const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
@@ -42,12 +49,12 @@ function segDist(p, a, b) {
 }
 
 // the weights of one vertex: { boneName: weight } (top 3, sums to 1)
-export function skinWeights(p, cloth = false) {
+export function skinWeights(p, cloth = false, spec = DEMON) {
   const best = {};
-  for (const [bone, a, b, r] of SEGS) {
+  for (const [bone, a, b, r] of spec.SEGS) {
     let d = Math.max(0, segDist(p, a, b) - r);
-    if (cloth && bone.startsWith('thigh')) d += 40;           // loose cloth follows the hips more than the legs
-    const w = 1 / Math.pow(d + 7, 4);
+    if (cloth && bone.startsWith('thigh')) d += 40 * spec.eps / 7;           // loose cloth follows the hips more than the legs
+    const w = 1 / Math.pow(d + spec.eps, 4);
     best[bone] = Math.max(best[bone] || 0, w);
   }
   const top = Object.entries(best).sort((x, y) => y[1] - x[1]).slice(0, 3);
@@ -56,7 +63,8 @@ export function skinWeights(p, cloth = false) {
 }
 
 // Turns every Mesh under `model` into a SkinnedMesh on one shared skeleton. Returns the rig.
-export function rigDemon(model) {
+export function rigDemon(model, spec = DEMON) {
+  const { BONES } = spec;
   model.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
 
@@ -84,7 +92,7 @@ export function rigDemon(model) {
     const cloth = /skirt/i.test(mesh.name);
     for (let i = 0; i < n; i++) {
       v.fromBufferAttribute(pos, i);
-      const ws = skinWeights([v.x, v.y, v.z], cloth);
+      const ws = skinWeights([v.x, v.y, v.z], cloth, spec);
       ws.forEach(([bone, w], k) => { si[i * 4 + k] = index[bone]; sw[i * 4 + k] = w; });
     }
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));

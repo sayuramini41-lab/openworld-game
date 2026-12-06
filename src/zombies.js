@@ -83,9 +83,11 @@ export function measureFootY(tpl, clip) {
 }
 
 // env: { groundAt(x,z), sites:[{x,z}], half, avoid:[{x,z,r}], inside(x,z) -> bool (the zombie island), blocked(x,z) -> bool, walk(x,z,dx,dz,y) -> bool }
-export function createZombies(scene, template, env, onKill = () => {}) {
-  const Z = ZOMBIE, S = Z.scale;
-  const { tpl, clip, footY } = template;
+// cfg: the numbers of ZOMBIE by default; goblins.js passes its own. template.clips ({ idle, walk, run }) switches the
+// animation with what the creature is doing; without it the single clip is only speeded up and slowed down.
+export function createZombies(scene, template, env, onKill = () => {}, cfg = ZOMBIE) {
+  const Z = cfg, S = Z.scale;
+  const { tpl, clip, clips, footY } = template;
   const zombies = [];
 
   const slopeOk = (x, z) => {
@@ -113,7 +115,7 @@ export function createZombies(scene, template, env, onKill = () => {}) {
     const cv = document.createElement('canvas'); cv.width = 64; cv.height = 10;
     const tex = new THREE.CanvasTexture(cv);
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    spr.scale.set(1.8, 0.28, 1); spr.renderOrder = 10; spr.visible = false;
+    spr.scale.set(Z.barW || 1.8, 0.28, 1); spr.renderOrder = 10; spr.visible = false;
     return { cv, tex, spr, last: -1 };
   }
   function drawBar(b, frac) {
@@ -130,12 +132,16 @@ export function createZombies(scene, template, env, onKill = () => {}) {
     root.scale.setScalar(S); root.position.y = -footY * S;
     holder.add(root); holder.visible = false; scene.add(holder);
     const mixer = new THREE.AnimationMixer(root);
-    const action = clip ? mixer.clipAction(clip) : null;
-    if (action) { action.play(); action.time = rnd() * clip.duration; }
+    let actions = null, action = clip ? mixer.clipAction(clip) : null;
+    if (clips) {
+      actions = {}; for (const k in clips) actions[k] = mixer.clipAction(clips[k]);
+      action = actions.idle || Object.values(actions)[0];
+      action.play(); action.time = rnd() * action.getClip().duration;
+    } else if (action) { action.play(); action.time = rnd() * clip.duration; }
     const bar = makeBar(); holder.add(bar.spr); bar.spr.position.y = Z.bodyH * S + 0.5;
     const a = rnd() * 6.28, d = 1.5 + rnd() * 4;
     const x = home.x + Math.cos(a) * d, z = home.z + Math.sin(a) * d;
-    const zb = { group: holder, mixer, action, bar, homeX: home.x, homeZ: home.z, x, z, y: env.groundAt(x, z),
+    const zb = { group: holder, mixer, action, actions, cur: action, bar, homeX: home.x, homeZ: home.z, x, z, y: env.groundAt(x, z),
       heading: rnd() * 6.28, speed: 0, hp: Z.hp, alive: true, state: 'wander', t: rnd() * 10, wanderT: rnd() * 3,
       atkCd: 1 + rnd(), atkT: 0, hurtT: 0, deadT: 0, respawnT: 0, lean: 0, lunge: 0, pack: home.pack };
     holder.position.set(zb.x, zb.y, zb.z);
@@ -275,7 +281,7 @@ export function createZombies(scene, template, env, onKill = () => {}) {
       const a = zombies[i]; if (!a.alive || !a.group.visible) continue;
       for (let j = i + 1; j < zombies.length; j++) {
         const b = zombies[j]; if (!b.alive || !b.group.visible) continue;
-        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), min = 2.2 * S;
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), min = Z.sep || 2.2 * S;
         if (d < min && d > 0.001) { const k = (min - d) * 0.5 * Math.min(1, dt * 6) / d; const ax = a.x - dx * k, az = a.z - dz * k, bx = b.x + dx * k, bz = b.z + dz * k;
           if (reachable(a, ax, az)) { a.x = ax; a.z = az; a.y = env.groundAt(ax, az); }
           if (reachable(b, bx, bz)) { b.x = bx; b.z = bz; b.y = env.groundAt(bx, bz); } }
@@ -295,7 +301,13 @@ export function createZombies(scene, template, env, onKill = () => {}) {
       zb.group.position.set(zb.x + Math.sin(zb.heading) * zb.lunge * 0.5, zb.y, zb.z + Math.cos(zb.heading) * zb.lunge * 0.5);
       zb.group.rotation.y = zb.heading;
       zb.group.rotation.x = lean;
-      if (zb.action && dp < Z.animR) {
+      if (zb.actions && dp < Z.animR) {   // idle / walk / run clips (goblins)
+        const want = zb.state === 'chase' ? 'run' : zb.state === 'windup' ? 'idle' : zb.speed > 0.4 ? 'walk' : 'idle';
+        const next = zb.actions[want] || zb.cur;
+        if (next !== zb.cur) { next.reset().fadeIn(0.2).play(); zb.cur.fadeOut(0.2); zb.cur = next; }
+        zb.cur.timeScale = zb.hurtT > 0 ? 0.15 : zb.state === 'windup' ? 3 : want === 'run' ? 1.15 : want === 'walk' ? 0.7 + zb.speed * 0.12 : 1;
+        zb.mixer.update(dt);
+      } else if (zb.action && !zb.actions && dp < Z.animR) {
         zb.action.timeScale = zb.hurtT > 0 ? 0.15 : zb.state === 'chase' ? 1.9 : zb.state === 'windup' ? 0.4 : 0.5 + zb.speed * 0.3;
         zb.mixer.update(dt);
       }

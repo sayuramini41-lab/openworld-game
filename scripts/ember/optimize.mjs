@@ -1,0 +1,21 @@
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { simplify, weld, textureCompress, dedup, prune, metalRough } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import sharp from 'sharp';
+await MeshoptSimplifier.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const [,, inp, out, ratio, tex, stripExtra] = process.argv;
+const doc = await io.read(inp);
+const steps = [];
+if (inp.includes('thor')) steps.push(metalRough());
+steps.push(weld());
+if (+ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio: +ratio, error: 0.02 }));
+steps.push((d) => { for (const m of d.getRoot().listMaterials()) {   // the game uses plain Lambert materials: only colour (+ glow) textures are needed
+  m.setNormalTexture(null); m.setOcclusionTexture(null); m.setMetallicRoughnessTexture(null);
+  m.setRoughnessFactor(1); m.setMetallicFactor(0);
+  for (const ext of m.listExtensions()) if (!/emissive/i.test(ext.extensionName)) m.setExtension(ext.extensionName, null);
+} });
+steps.push(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [+tex, +tex], quality: 82 }), dedup(), prune());
+await doc.transform(...steps);
+await io.write(out, doc);

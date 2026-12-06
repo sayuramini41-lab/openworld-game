@@ -6,7 +6,8 @@ import { loadHero } from './character.js';
 import { addCoop } from './coop.js';
 import { FLAG } from './netState.js';
 import { createWardrobe, OUTFITS } from './clothes.js';
-import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R, FLAT_R } from './sites.js';
+import { templeSites, flatten, canWalk, TEMPLE_BLOCK_R, BLEND_R, FLAT_R, emberSite, EMBER_BLOCK_R, EMBER_BLEND_R, EMBER_FLAT_R } from './sites.js';
+import { addEmberpeak } from './emberpeak.js';
 import { templeSurface, BLOCKED } from './templeWalk.js';
 import { addTemples } from './temples.js';
 import { SUMMIT, SUMMIT_BLEND_R, SUMMIT_FLAT_R } from './summit.js';
@@ -114,7 +115,7 @@ const wf = addWaterfall(scene, groundAt, WF_PLAN);   // the waterfall (Heartland
 const T = scatter();
 // sit every tree / rock exactly on the rendered ground
 // no trees or rocks growing through a temple
-for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6) && Math.hypot(t.x - SUMMIT.x, t.z - SUMMIT.z) > SUMMIT_BLEND_R && !wf.near(t.x, t.z, 4));
+for (const k in T) T[k] = T[k].filter(t => !SITES.some(s => Math.hypot(t.x - s.x, t.z - s.z) < BLEND_R - 6) && Math.hypot(t.x - SUMMIT.x, t.z - SUMMIT.z) > SUMMIT_BLEND_R && Math.hypot(t.x - emberSite().x, t.z - emberSite().z) > EMBER_BLEND_R - 6 && !wf.near(t.x, t.z, 4));
 for (const k in T) T[k].forEach(t => { t.y = groundAt(t.x, t.z); });
 const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
 
@@ -155,7 +156,7 @@ useRealPalms(scene, T.palm, palmMeshes).catch(e => console.warn('palm model fail
 addPineClumps(scene, 10, SITES).catch(e => console.warn('pine model failed', e));
 // real mango/jasmine tree replaces the cone trees near the player (LOD)
 // flowers and magnolia trees all over the land (not on temple pads, the summit or the waterfall)
-const flora = addFlora(scene, groundAt, (x, z, r) => !SITES.some(s => Math.hypot(x - s.x, z - s.z) < FLAT_R + r) && Math.hypot(x - SUMMIT.x, z - SUMMIT.z) > SUMMIT_FLAT_R + r && !wf.near(x, z, r + 2));
+const flora = addFlora(scene, groundAt, (x, z, r) => !SITES.some(s => Math.hypot(x - s.x, z - s.z) < FLAT_R + r) && Math.hypot(x - SUMMIT.x, z - SUMMIT.z) > SUMMIT_FLAT_R + r && Math.hypot(x - emberSite().x, z - emberSite().z) > EMBER_FLAT_R + r && !wf.near(x, z, r + 2));
 let treeLOD = null;
 useRealTrees(scene, T.pine, pineMeshes).then(fn => { fn.warm(renderer, camera, () => { treeLOD = fn; treeLOD(player.x, player.z, true); }); }).catch(e => console.warn('tree model failed', e));
 inst(T.cactus, [
@@ -273,7 +274,7 @@ function gainLion() {
 function lionAttack() {
   if (!lionForm || fading || inSanctum || biteCd > 0 || !lion) return;
   biteCd = LION.cooldown;
-  const targets = [...(deer ? deer.deer : []), ...(zombies ? zombies.zombies : []), ...(crocs ? crocs.crocs : []), ...(guard && guard.ready && guard.alive ? [guard] : [])];
+  const targets = [...(deer ? deer.deer : []), ...(zombies ? zombies.zombies : []), ...(crocs ? crocs.crocs : []), ...(ember ? ember.enemies() : []), ...(guard && guard.ready && guard.alive ? [guard] : [])];
   let best = null, bd = LION.hunt;
   const fx = Math.sin(player.face), fz = Math.cos(player.face);
   for (const a of targets) {
@@ -398,7 +399,7 @@ function gainEagle() {
 // sealed until he is beaten. He only yields to hand-to-hand moves: shots and weapons do nothing to him.
 // PUNCH / KICK + the joystick direction pick one of 8 punches / 8 kicks (see combat.js). Hits that follow each other build a combo.
 const hpEl = document.getElementById('hp'), hpFill = document.getElementById('hp-fill'), hurtEl = document.getElementById('hurt'), comboEl = document.getElementById('combo');
-const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill');
+const bossEl = document.getElementById('boss'), bossFill = document.getElementById('boss-fill'), bossName = document.getElementById('boss-name');
 // level, experience and stats (rpg.js); running costs stamina
 const rpg = createRpg(), stamina = createStamina();
 let MAX_HP = rpg.maxHp(), running = false;
@@ -420,7 +421,7 @@ function gainXp(kind, n = 1) {
     toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = 0; }, 2800);
   } else heroUi.bars();
 }
-let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
+let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false, titanShown = false;
 const striker = new Striker(), combo = new Combo(), kickSequence = new KickSequence();
 const swordCombo = new SwordCombo(), slashTrail = createSlashTrail(scene);
 let camShake = 0;   // camera shake strength (m), decays every frame
@@ -460,7 +461,7 @@ function hurtPlayer(dmg, fx, fz, src = 'guard') {
   striker.cancel(); swordCombo.cancel(); combo.reset();
   const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
   if (canWalk(groundAt, SITES, player.x, player.z, ux, uz, player.y)) { player.x += ux * 1.2; player.z += uz * 1.2; }   // knocked back
-  if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else if (src === 'zombie') defeatedByZombie(); else defeatedByGuard(); }
+  if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else if (src === 'zombie') defeatedByZombie(); else if (src === 'goblin' || src === 'titan') defeatedByEmber(); else defeatedByGuard(); }
 }
 // last place the player stood that was dry, flat and well away from the crocodile lakes
 const lastSafe = { x: player.x, z: player.z }; let safeT = 0;
@@ -483,6 +484,17 @@ function defeatedByZombie() {
     player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
     player.y = Math.max(groundAt(player.x, player.z), 0.2);
     if (zombies) zombies.calmAll();
+  });
+}
+function defeatedByEmber() {
+  if (fading) return;
+  audio.play('defeat');
+  say('THE EMBERPEAK WARBAND GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
+  teleport(() => {
+    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
+    player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
+    player.y = Math.max(groundAt(player.x, player.z), 0.2);
+    if (ember) ember.calmAll();   // Thor heals and goes back to his post
   });
 }
 function defeatedByGuard() {
@@ -513,6 +525,14 @@ function resolveStrike(move) {
   if (zombies && !(guard && guard.alive && guard.inReach(player.x, player.z, move.range))) {
     const zh = zombies.hitMelee(player.x, player.z, player.face, move.range, blow.dmg);
     if (zh) { striker.freeze(); audio.play(blow.crit ? 'crit' : 'hit'); say(crit + (zh.killed ? 'ZOMBIE DOWN  +1 COIN' : 'ZOMBIE HIT'), 1); return; }
+  }
+  if (ember) {
+    const eh = ember.hitMelee(player.x, player.z, player.face, move.range, blow.dmg * combo.hit(), move);
+    if (eh) {
+      striker.freeze(); audio.play(blow.crit ? 'crit' : 'hit');
+      say(crit + (eh.boss ? (eh.killed ? 'THOR DEFEATED' : 'THOR HIT') : (eh.killed ? 'GOBLIN DOWN  +1 COIN' : 'GOBLIN HIT')), 1);
+      return;
+    }
   }
   if (!guard || !guard.alive) return;
   const dx = guard.x - player.x, dz = guard.z - player.z;
@@ -879,6 +899,21 @@ addZombies(scene, zombieEnv, pos => { dropCoin(pos.x, pos.y, pos.z); gainXp('zom
   .then(z => { zombies = z; })
   .catch(e => console.warn('zombie model failed', e));
 
+// ---------- Emberpeak: the Sith Temple, Thor the Fire Titan (boss, wielding the Blades of Exile) and a goblin warband ----------
+let ember = null;
+addEmberpeak(scene, {
+  groundAt, half: HALF,
+  avoid: SITES.map(s => ({ x: s.x, z: s.z, r: 16 })),
+  walk: (x, z, dx, dz, y) => canWalk(groundAt, SITES, x, z, dx, dz, y)
+}, {
+  onGoblinKill: pos => { dropCoin(pos.x, pos.y, pos.z); gainXp('zombie'); },
+  onTitanKill: pos => {
+    audio.play('victory'); gainXp('guard', 3); combo.reset();
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; dropCoin(pos.x + Math.cos(a) * 3.2, groundAt(pos.x + Math.cos(a) * 3.2, pos.z + Math.sin(a) * 3.2), pos.z + Math.sin(a) * 3.2); }
+    say('THOR, THE FIRE TITAN, IS DEFEATED  -  10 COINS', 5);
+  }
+}).then(e => { ember = e; }).catch(e => console.warn('emberpeak failed', e));
+
 // ---------- Bag: collected items live in a panel opened with the bag button ----------
 const bagBtn = document.getElementById('btn-bag'), bagPanel = document.getElementById('bag-panel');
 const bagWeapons = document.getElementById('bag-weapons');
@@ -995,7 +1030,7 @@ function shoot(dirx, dirz, w, lock, pitch) {   // pitch (radians) is only given 
 
 // ranged aim assist: the animal closest to the aim line (in front of the player and in range) gets locked
 function findAimTarget(ax, az, range) {
-  const targets = [...(deer && deer.deer ? deer.deer : []), ...(zombies ? zombies.zombies : [])];
+  const targets = [...(deer && deer.deer ? deer.deer : []), ...(zombies ? zombies.zombies : []), ...(ember ? ember.enemies() : [])];
   if (!targets.length) return null;
   let best = null, bestScore = Infinity;
   for (const a of targets) {
@@ -1039,6 +1074,10 @@ function meleeHit(id, mv, blow) {
   if (zombies && w.melee) {
     const zh = zombies.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
     if (zh) { hitAny = true; say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : (w.smash ? 'HAMMER SMASH!' : 'ZOMBIE HIT'), 1); }
+  }
+  if (ember && w.melee) {
+    const eh = ember.hitMelee(player.x, player.z, player.face, w.range, w.dmg, {});
+    if (eh) { hitAny = true; say(eh.boss ? (eh.killed ? 'THOR DEFEATED' : 'THOR HIT') : (eh.killed ? 'GOBLIN DOWN  +1 COIN' : (w.smash ? 'HAMMER SMASH!' : 'GOBLIN HIT')), 1); }
   }
   if (w.smash) smashRocks(w);
   if (!w.cut || !treeLOD) return hitAny;
@@ -1101,8 +1140,8 @@ function drawMinimap() {
   mm.drawImage(mapImg, -(player.x + HALF) * k, -(player.z + HALF) * k, s, s);
   mm.restore();
   // temples
-  for (const p of [...SITES, SUMMIT]) {
-    mm.fillStyle = p === SUMMIT ? '#ff7ad9' : '#ffd84a';
+  for (const p of [...SITES, SUMMIT, emberSite()]) {
+    mm.fillStyle = p === SUMMIT ? '#ff7ad9' : p.id === 'ember' ? '#ff5a2a' : '#ffd84a';
     const dx = (p.x - player.x) * k, dz = (p.z - player.z) * k;
     const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
@@ -1126,6 +1165,13 @@ function drawMinimap() {
     const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
     const x = dx * c - dz * s2, y = dx * s2 + dz * c;
     if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = '#ff2a2a'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, 3, 0, 6.283); mm.fill(); }
+  }
+  if (ember) for (const z of [...ember.goblins.zombies, ...(ember.titan.alive ? [ember.titan] : [])]) {   // goblins (red) and Thor (big orange dot) close by
+    if (z.alive === false) continue;
+    const dx = (z.x - player.x) * k, dz = (z.z - player.z) * k;
+    const c = Math.cos(cam.yaw), s2 = Math.sin(cam.yaw);
+    const x = dx * c - dz * s2, y = dx * s2 + dz * c;
+    if (Math.hypot(x, y) < MM / 2 - 4) { mm.fillStyle = z === ember.titan ? '#ff8a1a' : '#ff2a2a'; mm.beginPath(); mm.arc(MM / 2 + x, MM / 2 + y, z === ember.titan ? 5 : 3, 0, 6.283); mm.fill(); }
   }
   {   // Sky Island
     const dx = (SKY_ISLE.x - player.x) * k, dz = (SKY_ISLE.z - player.z) * k;
@@ -1180,6 +1226,14 @@ bigBase.width = bigBase.height = BM;
   for (const s of SITES) {
     const x = (s.x + HALF) / WORLD * BM, y = (s.z + HALF) / WORLD * BM;
     c.lineWidth = 2; c.fillRect(x - 6, y + 6, 12, 12); c.strokeRect(x - 6, y + 6, 12, 12);
+  }
+  {   // Sith Temple on Emberpeak (boss arena)
+    const e = emberSite(), x = (e.x + HALF) / WORLD * BM, y = (e.z + HALF) / WORLD * BM;
+    c.fillStyle = '#ff5a2a'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.fillRect(x - 7, y - 7, 14, 14); c.strokeRect(x - 7, y - 7, 14, 14);
+    c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
+    c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(e.name, x, y - 12);
+    c.fillStyle = '#fff'; c.fillText(e.name, x, y - 12);
   }
   {   // Monkey Temple on the highest peak
     const x = (SUMMIT.x + HALF) / WORLD * BM, y = (SUMMIT.z + HALF) / WORLD * BM;
@@ -1618,7 +1672,7 @@ function tick(now) {
     if (g.hit && invT <= 0 && !fading && Math.abs(player.y - guard.y) < 2.5) hurtPlayer(g.hit.dmg, guard.x, guard.z);
     const fight = guard.ready && guard.alive && guard.aggro;
     if (fight && !guardTipShown) { guardTipShown = true; say('PUNCH / KICK  +  JOYSTICK DIRECTION = 8 DIFFERENT MOVES', 4); }
-    if (fight !== bossShown) { bossShown = fight; bossEl.style.display = fight ? 'block' : 'none'; }
+    if (fight !== bossShown) { bossShown = fight; if (fight) bossName.textContent = 'DEMON GUARDIAN'; if (!titanShown) bossEl.style.display = fight ? 'block' : 'none'; }
     if (fight) bossFill.style.width = (guard.hp / guard.maxHp * 100) + '%';
     if (hp < MAX_HP && hpIdleT > 4 && !fight) setHp(hp + MAX_HP * 0.08 * dt);   // slow recovery when the fight is over
   } else if (hp < MAX_HP && hpIdleT > 4) setHp(hp + MAX_HP * 0.08 * dt);
@@ -1655,6 +1709,13 @@ function tick(now) {
       say(zombieHit.killed ? 'ZOMBIE DOWN  +1 COIN' : (zombieHit.head ? 'HEADSHOT!' : 'ZOMBIE HIT'), 1);
       continue;
     }
+    const emberHit = ember && ember.hitBullet(from, to, b.dmg);
+    if (emberHit) {
+      scene.remove(b.mesh); bullets.splice(i, 1);
+      say(emberHit.boss ? (emberHit.killed ? 'THOR DEFEATED' : emberHit.head ? 'HEADSHOT!' : 'THOR HIT') : (emberHit.killed ? 'GOBLIN DOWN  +1 COIN' : (emberHit.head ? 'HEADSHOT!' : 'GOBLIN HIT')), 1);
+      continue;
+    }
+    if (Math.hypot(b.mesh.position.x - emberSite().x, b.mesh.position.z - emberSite().z) < EMBER_BLOCK_R - 1 && b.mesh.position.y < emberSite().h + 22) b.life = 0;   // the Sith Temple stops shots
     if (elephants && elephants.blocks(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z)) b.life = 0;   // elephants stop shots
     if (guard && guard.blocksShot(b.mesh.position)) {   // the demon shrugs shots off: only punches and kicks hurt him
       guard.spark(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0.5); b.life = 0;
@@ -1679,9 +1740,16 @@ function tick(now) {
     const zh = zombies.update(dt, player, camera, !inSanctum && !fading);
     if (!inSanctum && !fading && invT <= 0) for (const h of zh) { hurtPlayer(h.dmg, h.x, h.z, 'zombie'); say('ZOMBIE HIT!  -' + h.dmg, 1.2); break; }
   }
+  if (ember) {
+    const eh = ember.update(dt, player, camera, !inSanctum && !fading);
+    if (!inSanctum && !fading && invT <= 0) for (const h of eh) { hurtPlayer(h.dmg, h.x, h.z, h.src); say(h.label + '  -' + h.dmg, 1.2); break; }
+    const tf = !!ember.titan.fighting;
+    if (tf !== titanShown) { titanShown = tf; if (tf) { bossName.textContent = ember.titan.name; bossEl.style.display = 'block'; } else if (!bossShown) bossEl.style.display = 'none'; }
+    if (tf) bossFill.style.width = (ember.titan.hp / ember.titan.maxHp * 100) + '%';
+  }
   updateCoins(dt);
   safeT -= dt;
-  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && player.y < SKY_ISLE.y - 20 && !isDark(player.x, player.z) && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
+  if (safeT <= 0 && !inSanctum && !fading && player.onGround && !eagleForm && player.y < SKY_ISLE.y - 20 && !isDark(player.x, player.z) && groundAt(player.x, player.z) > 1.2 && (!zombies || zombies.nearest(player.x, player.z) > 60) && (!ember || ember.nearest(player.x, player.z) > 60) && crocLakes.every(l => Math.hypot(l.cx - player.x, l.cz - player.z) > 70)) { lastSafe.x = player.x; lastSafe.z = player.z; safeT = 1; }
   wf.update(dt, player);
   darkIsland.update(player, inSanctum);
   clouds.update(dt, player.x, player.z);

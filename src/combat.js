@@ -173,13 +173,14 @@ const ATTACK_BAG = ['jab', 'jab', 'hook', 'kick', 'kick', 'spin'];
 //   act  - 'none' | 'chase' | 'home' | 'lunge' | 'retreat' | 'knock'   (the world code moves him)
 //   hit  - the move that just landed on the player (distance already checked), or null
 export class GuardBrain {
-  constructor(rng = Math.random) { this.rng = rng; this.striker = new Striker(); this.reset(); }
+  // cfg / moves / bag: the demon's by default; the Fire Titan on Emberpeak (thor.js) passes its own
+  constructor(rng = Math.random, cfg = GUARD, moves = GUARD_MOVES, bag = ATTACK_BAG) { this.rng = rng; this.cfg = cfg; this.moves = moves; this.bag = bag; this.striker = new Striker(); this.reset(); }
   reset(grace = 0) {
-    this.hp = GUARD.maxHp; this.state = 'idle'; this.t = 0; this.aggro = false; this.grace = grace;
+    this.hp = this.cfg.maxHp; this.state = 'idle'; this.t = 0; this.aggro = false; this.grace = grace;
     this.farT = 0; this.cur = null; this.striker.cancel();
   }
   get alive() { return this.state !== 'dead'; }
-  get enraged() { return this.hp < GUARD.maxHp * 0.5; }
+  get enraged() { return this.hp < this.cfg.maxHp * 0.5; }
   // dmg from a player move. Returns null when already dead, else { killed, staggered, launched }
   hurt(dmg, move) {
     if (this.state === 'dead') return null;
@@ -193,26 +194,26 @@ export class GuardBrain {
     this.striker.cancel(); this.state = 'stagger'; this.t = launched ? 0.85 : 0.3;
     return { killed: false, staggered: true, launched };
   }
-  pick() { return GUARD_MOVES[ATTACK_BAG[Math.floor(this.rng() * ATTACK_BAG.length)]]; }
+  pick() { return this.moves[this.bag[Math.floor(this.rng() * this.bag.length)]]; }
   update(dt, dist) {
     const out = { act: 'none', hit: null };
     if (this.state === 'dead') { this.t += dt; return out; }
     if (this.grace > 0) { this.grace -= dt; if (this.state === 'idle') return out; }
     const speedMul = this.enraged ? 1.3 : 1;
 
-    if (this.aggro && dist > GUARD.resetR) {              // the player left: go home, heal up
+    if (this.aggro && dist > this.cfg.resetR) {              // the player left: go home, heal up
       this.farT += dt;
       if (this.farT > 4) this.reset();
     } else this.farT = 0;
 
     switch (this.state) {
       case 'idle':
-        if (!this.aggro && dist < GUARD.aggroR) this.aggro = true;
+        if (!this.aggro && dist < this.cfg.aggroR) this.aggro = true;
         if (this.aggro) this.state = 'chase';
         else out.act = 'home';
         break;
       case 'chase':
-        if (dist > GUARD.attackR + 0.4) { out.act = 'chase'; break; }
+        if (dist > this.cfg.attackR + 0.4) { out.act = 'chase'; break; }
         this.cur = this.pick(); this.striker.cd = 0; this.striker.start(this.cur); this.state = 'attack';   // pauses between moves come from 'recover'
         break;
       case 'attack': {
