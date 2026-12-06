@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "test": "node scripts/test-combat.mjs && node scripts/test-rpg.mjs && node scripts/test-coop.mjs && node scripts/test-sword.mjs && node scripts/test-quality.mjs && node scripts/test-audio.mjs"
+    "test": "node scripts/test-combat.mjs && node scripts/test-rpg.mjs && node scripts/test-coop.mjs && node scripts/test-sword.mjs && node scripts/test-quality.mjs && node scripts/test-audio.mjs && node scripts/test-demon.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

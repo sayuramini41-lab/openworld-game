@@ -1,12 +1,15 @@
 // The demon guardian of the Monkey Temple's fire gate (public/models/demon.glb, 11.6k tris).
-// The model has no skeleton and no animation clips, so every move (breathing, walking, wind-up, punch, kick, spin,
-// hit reaction, fall) is done procedurally on the whole body. What he *does* is decided in combat.js (GuardBrain).
+// The model has no skeleton and no animation clips, so demonRig.js builds a skeleton for him (auto-rig: every vertex is
+// skinned to the nearest bones) and animates real arms and legs: breathing, walking / running, jab, hook, kick,
+// spin kick, hit reaction, fall. On top of that the whole body leans, lunges and spins here. What he *does* is decided
+// in combat.js (GuardBrain).
 //
 // SIZE: the raw model is ~520 units tall (Sketchfab / FBX centimetres) so it is measured with a Box3 when it loads
 // and scaled to GUARD_HEIGHT metres, feet on the ground, centred on his post. Change GUARD_HEIGHT to resize him.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GuardBrain, GUARD } from './combat.js';
+import { rigDemon, poseDemon } from './demonRig.js';
 import { GATE, GATE_DIR, GATE_OUT } from './sanctum.js';
 
 export const GUARD_HEIGHT = 2.9;   // metres. The hero is ~1.8 m, so the demon towers over him.
@@ -47,6 +50,8 @@ export async function addGuard(scene, env) {
     o.material = mat; o.frustumCulled = false; mats.push(mat);
   });
 
+  const rig = rigDemon(model);   // skeleton + skinning (src/demonRig.js)
+
   // ---- fit: measure, scale to GUARD_HEIGHT, stand on y = 0 in the middle ----
   model.rotation.y = FRONT_FIX;
   model.updateMatrixWorld(true);
@@ -82,6 +87,7 @@ export async function addGuard(scene, env) {
     get hp() { return brain.hp; }, get maxHp() { return GUARD.maxHp; }
   };
   let t = 0, walkT = 0, walkW = 0, hitT = 0, hitDur = 0.3, air = 0, flash = 0, tryT = 0, fade = 0;
+  let atkSide = -1, wasAttack = false;   // which arm / leg he uses: alternates from one attack to the next
 
   // The post: in front of the fire gate, on the temple's top platform. Needs the temple walk grid (loads a moment
   // after start) so he never stands inside a wall or in mid-air.
@@ -135,6 +141,16 @@ export async function addGuard(scene, env) {
       body.position.y += Math.abs(Math.sin(walkT)) * 0.11 * walkW;   // walking bob + lean
       body.rotation.x += 0.1 * walkW; body.rotation.z += Math.sin(walkT) * 0.07 * walkW;
     }
+    // limbs (arms, legs, head, torso twist) on the skeleton
+    const attacking = brain.state === 'attack' && st.move && m;
+    if (attacking && !wasAttack) atkSide = m.aim && Math.abs(m.aim[0]) > 0.3 ? -1 : -atkSide;   // a hook comes from his right, others alternate
+    wasAttack = !!attacking;
+    poseDemon(rig, {
+      t, walkT, walkW,
+      state: !brain.alive ? 'dead' : attacking ? 'attack' : (brain.state === 'stagger' || hitT > 0) ? 'stagger' : 'idle',
+      move: m, p: st.p, hitP: st.hitP, side: atkSide,
+      hitF: hitDur > 0 ? Math.max(0, hitT / hitDur) : 0, air
+    });
     // colour: red flash when hit, orange glow while winding up an attack (so the player can see it coming)
     if (flash > 0) setColor(3.2, 1.0, 0.9);
     else setColor(COLOR + 1.3 * tel, COLOR - 0.5 * tel, COLOR - 0.9 * tel);
