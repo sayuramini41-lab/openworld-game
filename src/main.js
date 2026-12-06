@@ -26,7 +26,7 @@ import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
-import { SwordCombo, swordPose, lungeSpeed } from './swordCombat.js';
+import { SwordCombo, SWORD_TECHNIQUES, swordPose, lungeSpeed } from './swordCombat.js';
 import { createSlashTrail } from './slashTrail.js';
 import { addFlora } from './flowers.js';
 import { loadLion, LION } from './lion.js';
@@ -507,9 +507,8 @@ function swordStart(move) {
   if (move.finisher) say('SKY SPLITTER!', 0.8);
 }
 function swordStrike(move) {
-  const blow = rpg.strike(WEAPONS.katana.dmg * move.dmgMul);
+  const n = swordCombo.count, blow = rpg.strike(WEAPONS.katana.dmg * move.dmgMul * (1 + 0.1 * Math.min(n - 1, 5)));   // +10% per extra hit in the combo
   const hit = meleeHit('katana', move, blow);
-  const n = swordCombo.count;
   if (hit) {
     swordCombo.freeze(move.finisher ? 0.14 : 0.07);   // hit stop
     camShake = Math.max(camShake, move.shake * 1.6);
@@ -556,6 +555,16 @@ let lookId = null, lookX = 0, lookY = 0;
 
 const onUI = t => t.target && t.target.closest && t.target.closest('.btn, .ui');
 
+const joyLabel = document.getElementById('joy-label'), joyArrows = [...joyBase.querySelectorAll('i[data-dir]')];
+let swordMode = false;
+// katana mode: glow the arrow in the held direction and name the technique it will throw
+function joyHint() {
+  const dir = swordMode && (input.mx || input.mz) ? stickDir(input.mx, input.mz) : null;
+  for (const a of joyArrows) a.classList.toggle('on', a.dataset.dir === dir);
+  joyLabel.classList.toggle('show', !!dir);
+  if (dir) joyLabel.textContent = (SWORD_TECHNIQUES[dir] || SWORD_TECHNIQUES.neutral).name;
+}
+function setSwordMode(on) { swordMode = on; joyBase.classList.toggle('sword', on); joyHint(); }
 function joyUpdate(t) {
   let dx = t.clientX - joyCx, dy = t.clientY - joyCy;
   const len = Math.hypot(dx, dy);
@@ -564,6 +573,7 @@ function joyUpdate(t) {
   if (Math.hypot(nx, ny) < 0.1) { nx = 0; ny = 0; }
   input.mx = nx; input.mz = ny;
   joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joyHint();
 }
 
 addEventListener('touchstart', e => {
@@ -600,7 +610,7 @@ const endTouch = e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
       joyId = null; input.mx = 0; input.mz = 0;
-      joyKnob.style.transform = '';
+      joyKnob.style.transform = ''; joyHint();
     } else if (t.identifier === lookId) {
       lookId = null;
     }
@@ -903,6 +913,8 @@ function equip(i) {
   const id = owned[slot];
   if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
   swingT = -1; swordCombo.cancel(); slashTrail.clear();
+  setSwordMode(id === 'katana');
+  if (id === 'katana') say('KATANA: JOYSTICK DIRECTION + ATTACK = 9 DIFFERENT SLASHES', 3.5);
   weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
   weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns
   updateAimBtn();
@@ -1532,7 +1544,7 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = curW;
-      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(); }
+      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(stickDir(input.mx, input.mz)); }
       else if (w.melee) { swingT = 0; swingHit = false; }
       else shoot(aimX, aimZ, w, lockT, aimPitch);
       fireCd = owned[slot] === 'katana' ? 0.03 : w.cd;
@@ -1646,6 +1658,8 @@ function tick(now) {
   let spin = 0;   // spinning back-punch / back-kick: a full turn that ends facing the target when the blow lands
   if (!rig && striker.move && striker.move.spin) {   // (the rigged hero turns inside its own strike pose)
     const e = Math.min(1, striker.p / striker.hitP); spin = Math.PI * 2 * e * e * (3 - 2 * e); }
+  if (swordCombo.move && swordCombo.move.spin) {   // spin / twin-arc slashes: a full turn that ends facing the target at impact
+    const e = Math.min(1, swordCombo.p / swordCombo.hitP); spin += Math.PI * 2 * e * e * (3 - 2 * e); }
   hero.rotation.y = player.face + spin;
   if (moving && player.onGround) walkT += dt * (running ? 14 : 9);
   const weaponId = owned[slot];
