@@ -1411,7 +1411,10 @@ let paused = false, resume = () => {};
   const saveBox = document.getElementById('save-box'), saveName = document.getElementById('save-name'), saveOk = document.getElementById('save-ok');
   const gfxBtn = document.getElementById('pause-quality');
   const sndBtn = document.getElementById('pause-sound');
-  const sndLabel = () => { sndBtn.textContent = 'SOUND: ' + (audio.muted ? 'OFF' : 'ON'); };
+  const sndLabel = () => {   // teal = on, dim grey = off
+    sndBtn.textContent = 'SOUND: ' + (audio.muted ? 'OFF' : 'ON');
+    sndBtn.classList.toggle('teal', !audio.muted); sndBtn.classList.toggle('mute', audio.muted);
+  };
   sndLabel();
   tap(sndBtn, () => { audio.setMuted(!audio.muted); sndLabel(); audio.play('click'); });
   const gfxLabel = () => { gfxBtn.textContent = 'GRAPHICS: ' + gfx.mode.toUpperCase(); };

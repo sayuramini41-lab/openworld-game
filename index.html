@@ -264,6 +264,18 @@
     .pause-btn.blue { --g: linear-gradient(#55b8ff, #1f6fe0); }
     .pause-btn.grey { --g: linear-gradient(#eceef4, #b6bac8); color: #1c2029; text-shadow: none; }
     .pause-btn:active { filter: brightness(1.2); transform: scale(.97); }
+    .pause-btn.teal { --g: linear-gradient(#5eead4, #0f9f8f); }
+    .pause-btn.mute { --g: linear-gradient(#8b91a3, #5a6072); color: #e6e8ef; }
+    /* mobile pause menu: the panel scrolls if it ever overflows, stays clear of the notch / gesture bar, and on a
+       short (landscape phone) screen the buttons sit in two columns so nothing is cut off */
+    #pause-panel { overflow-y: auto; padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); justify-content: safe center; box-sizing: border-box; -webkit-overflow-scrolling: touch; }
+    .pause-btn { min-height: 44px; }
+    @media (max-height: 460px) {
+      #pause-title { font-size: clamp(22px, 6vh, 34px); margin: 0 0 6px; letter-spacing: .16em; }
+      #pause-main { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; width: min(88vw, 560px); }
+      #pause-main .pause-btn { width: 100%; margin: 0; padding: 8px 0; font-size: 16px; min-height: 44px; }
+      #pause-main #pause-resume, #pause-main #pause-exit { grid-column: 1 / -1; }
+    }
   </style>
   <link rel="preload" href="./models/hero.glb" as="fetch" crossorigin fetchpriority="high">
   <link rel="preload" href="./models/mango_tree.glb" as="fetch" crossorigin fetchpriority="high">
@@ -369,7 +381,7 @@
       <button class="pause-btn yellow" id="pause-save">SAVE</button>
       <button class="pause-btn blue" id="pause-coop">CO-OP</button>
       <button class="pause-btn grey" id="pause-quality">GRAPHICS: AUTO</button>
-      <button class="pause-btn grey" id="pause-sound">SOUND: ON</button>
+      <button class="pause-btn teal" id="pause-sound">SOUND: ON</button>
       <button class="pause-btn red" id="pause-exit">EXIT</button>
     </div>
     <div id="save-box" class="pause-col" style="display:none">
