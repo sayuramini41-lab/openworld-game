@@ -26,6 +26,8 @@ import { addSkyIsland } from './skyIsland.js';
 import { SKY_ISLE, skyHeight, skyFloorAt, inSkyRock, skyCanStep } from './skyFloor.js';
 import { stickDir, pickMove, pickKickTechnique, KickSequence, GRAB_AND_KICK, STICK_DEAD, Striker, Combo } from './combat.js';
 import { addGuard } from './guard.js';
+import { SwordCombo, swordPose, lungeSpeed } from './swordCombat.js';
+import { createSlashTrail } from './slashTrail.js';
 import { addFlora } from './flowers.js';
 import { loadLion, LION } from './lion.js';
 import { createRpg, createStamina } from './rpg.js';
@@ -252,7 +254,7 @@ function setLion(on) {
   lion.show(on);
   lionBtn.textContent = on ? 'HUMAN \u21c4' : 'LION \u21c4';
   lionBtn.classList.toggle('on', on);
-  striker.cancel();
+  striker.cancel(); swordCombo.cancel();
   if (on) say('LION FORM  -  RUN to hunt, PUNCH / KICK / FIRE to attack', 2.6);
 }
 const toggleLion = () => { if (lionPower && !inSanctum && !fading) setLion(!lionForm); };
@@ -396,6 +398,9 @@ function gainXp(kind, n = 1) {
 }
 let hp = MAX_HP, invT = 0, hpIdleT = 0, comboShow = 0, bossShown = false, guardTipShown = false;
 const striker = new Striker(), combo = new Combo(), kickSequence = new KickSequence();
+const swordCombo = new SwordCombo(), slashTrail = createSlashTrail(scene);
+let camShake = 0;   // camera shake strength (m), decays every frame
+const _tb = new THREE.Vector3(), _tt = new THREE.Vector3();
 let lastPunchAt = -Infinity;
 let guard = null;
 addGuard(scene, { surfaceAt: (x, z) => templeSurface(SITES, x, z), floorAt: (x, z, y) => floorAt(x, z, y) })
@@ -413,7 +418,7 @@ function unstickPlayer() {
     for (let a = 0; a < 6.28; a += 0.4) {
       const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r, f = templeSurface(SITES, x, z);
       if (f !== null && isFinite(f) && Math.abs(f - player.y) < 1.5) {
-        player.x = x; player.z = z; player.y = f; player.vy = 0; player.onGround = true; striker.cancel(); stuckT = 0; return;
+        player.x = x; player.z = z; player.y = f; player.vy = 0; player.onGround = true; striker.cancel(); swordCombo.cancel(); stuckT = 0; return;
       }
     }
   }
@@ -427,7 +432,7 @@ function hurtPlayer(dmg, fx, fz, src = 'guard') {
   if (!taken) { invT = 0.5; setTimeout(() => say('DODGED!', 0.8), 0); return; }
   setHp(hp - taken); invT = 0.8; hpIdleT = 0;
   hurtEl.style.opacity = 1; setTimeout(() => { hurtEl.style.opacity = 0; }, 120);
-  striker.cancel(); combo.reset();
+  striker.cancel(); swordCombo.cancel(); combo.reset();
   const dx = player.x - fx, dz = player.z - fz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
   if (canWalk(groundAt, SITES, player.x, player.z, ux, uz, player.y)) { player.x += ux * 1.2; player.z += uz * 1.2; }   // knocked back
   if (hp <= 0) { if (src === 'croc') defeatedByCroc(); else if (src === 'zombie') defeatedByZombie(); else defeatedByGuard(); }
@@ -438,7 +443,7 @@ function defeatedByCroc() {
   if (fading) return;
   say('A CROCODILE GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
   teleport(() => {
-    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); combo.reset();
+    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
     player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
     player.y = Math.max(groundAt(player.x, player.z), 0.2);
   });
@@ -447,7 +452,7 @@ function defeatedByZombie() {
   if (fading) return;
   say('THE ZOMBIES GOT YOU  -  YOU WAKE UP ON SAFE GROUND', 3.2);
   teleport(() => {
-    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); combo.reset();
+    setHp(MAX_HP * 0.6); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
     player.x = lastSafe.x; player.z = lastSafe.z; player.vy = 0;
     player.y = Math.max(groundAt(player.x, player.z), 0.2);
     if (zombies) zombies.calmAll();
@@ -457,7 +462,7 @@ function defeatedByGuard() {
   if (fading) return;
   say('DEFEATED  -  THE GUARDIAN HEALS', 3);
   teleport(() => {
-    setHp(MAX_HP); invT = 2; striker.cancel(); combo.reset();
+    setHp(MAX_HP); invT = 2; striker.cancel(); swordCombo.cancel(); combo.reset();
     player.x = GATE_OUT.x; player.z = GATE_OUT.z; player.face = GATE_OUT.face; cam.yaw = GATE_OUT.face + Math.PI;
     player.y = Math.max(groundAt(player.x, player.z), floorAt(player.x, player.z, player.y + 3)); player.vy = 0;
     if (guard) guard.reset(3);
@@ -490,9 +495,39 @@ function resolveStrike(move) {
   comboEl.style.opacity = 1; comboShow = 1;
   if (res.killed) onGuardDefeated();
 }
+// ---- katana combo (see swordCombat.js / SWORD-CONTROLS.md) ----
+function swordStart(move) {
+  // turn towards the joystick direction, otherwise towards the nearest enemy close by
+  if (Math.hypot(input.mx, input.mz) > STICK_DEAD) {
+    const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
+    player.face = Math.atan2(input.mx * c + input.mz * s, -input.mx * s + input.mz * c);
+  } else if (guard && guard.ready && guard.alive && Math.hypot(guard.x - player.x, guard.z - player.z) < 7) {
+    player.face = Math.atan2(guard.x - player.x, guard.z - player.z);
+  }
+  if (move.finisher) say('SKY SPLITTER!', 0.8);
+}
+function swordStrike(move) {
+  const blow = rpg.strike(WEAPONS.katana.dmg * move.dmgMul);
+  const hit = meleeHit('katana', move, blow);
+  const n = swordCombo.count;
+  if (hit) {
+    swordCombo.freeze(move.finisher ? 0.14 : 0.07);   // hit stop
+    camShake = Math.max(camShake, move.shake * 1.6);
+    comboEl.textContent = (blow.crit ? 'CRITICAL!  ' : '') + (n >= 2 ? 'KATANA COMBO x' + n + '  ' : '') + move.name;
+    comboEl.style.opacity = 1; comboShow = 1;
+  } else camShake = Math.max(camShake, move.shake * 0.4);
+}
+// the body shoots forward during the wind-up of a slash (same obstacle test as walking)
+function swordLunge(move, p, hitP, dt) {
+  const v = lungeSpeed(move, p, hitP);
+  if (v <= 0) return;
+  const dx = Math.sin(player.face), dz = Math.cos(player.face), step = v * dt;
+  if (guard && guard.alive && Math.hypot(guard.x - player.x - dx * step, guard.z - player.z - dz * step) < guard.radius + 1.1) return;   // do not run into the demon
+  if (canWalk(groundAt, SITES, player.x, player.z, dx, dz, player.y)) { player.x += dx * step; player.z += dz * step; }
+}
 function tryStrike(kind) {
   if (lionForm) { lionAttack(); return; }
-  if (fading || inSanctum || eagleForm || !player.onGround) return;
+  if (fading || inSanctum || eagleForm || !player.onGround || swordCombo.active) return;
   const dir = stickDir(input.mx, input.mz);
   const grabKick = kind === 'kick' && dir === 'fwd' && performance.now() - lastPunchAt < 500;
   const move = grabKick ? GRAB_AND_KICK : (kind === 'kick' ? kickSequence.peek(dir) : pickMove(kind, dir));
@@ -867,7 +902,7 @@ function equip(i) {
   if (heldMesh) { hero.remove(heldMesh); heldMesh = null; }
   const id = owned[slot];
   if (id) { heldMesh = makeWeapon(id); hero.add(heldMesh); }
-  swingT = -1;
+  swingT = -1; swordCombo.cancel(); slashTrail.clear();
   weaponName.textContent = (id ? WEAPONS[id] : PISTOL).name + (owned.length > 1 ? '  \u21bb' : '');
   weaponBtn.classList.toggle('melee', !!id && id !== 'rifle');   // gun icon only for guns
   updateAimBtn();
@@ -937,13 +972,17 @@ let lockT = null;
 
 
 // blade reaches the end of its swing: chop small trees in front of the player (weapons with a `cut` size)
-function meleeHit(id) {
-  const w = id && WEAPONS[id];
-  if (!w) return;
+function meleeHit(id, mv, blow) {
+  const base = id && WEAPONS[id];
+  if (!base) return false;
+  let hitAny = false;
+  // a katana combo move changes the reach and damage (blow = rpg.strike result for this move)
+  const w = mv ? { ...base, range: mv.range, dmg: blow ? blow.dmg : base.dmg * mv.dmgMul } : base;
   if (guard && w.melee && guard.inReach(player.x, player.z, w.range)) say('WEAPONS CANNOT HURT THE DEMON  -  USE PUNCH & KICK', 2.2);
   if (deer && w.melee) {
     const hit = deer.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
     if (hit) {
+      hitAny = true;
       banner.textContent = hit.killed ? 'DEER DOWN' : 'DEER HIT';
       banner.style.opacity = 1;
       bannerT = 1.1;
@@ -951,14 +990,14 @@ function meleeHit(id) {
   }
   if (crocs && w.melee) {
     const ch = crocs.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
-    if (ch) say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1);
+    if (ch) { hitAny = true; say(ch.killed ? 'CROCODILE DOWN' : 'CROCODILE HIT', 1); }
   }
   if (zombies && w.melee) {
     const zh = zombies.hitMelee(player.x, player.z, player.face, w.range, w.dmg);
-    if (zh) say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : (w.smash ? 'HAMMER SMASH!' : 'ZOMBIE HIT'), 1);
+    if (zh) { hitAny = true; say(zh.killed ? 'ZOMBIE DOWN  +1 COIN' : (w.smash ? 'HAMMER SMASH!' : 'ZOMBIE HIT'), 1); }
   }
   if (w.smash) smashRocks(w);
-  if (!w.cut || !treeLOD) return;
+  if (!w.cut || !treeLOD) return hitAny;
   const fx = Math.sin(player.face), fz = Math.cos(player.face);
   let n = 0;
   for (const t of T.pine) {
@@ -970,7 +1009,8 @@ function meleeHit(id) {
     dropLogs(t.x + ux * 1.8, t.z + uz * 1.8, groundAt(t.x + ux * 1.8, t.z + uz * 1.8), 0.9);
     if (++n >= 4) break;
   }
-  if (n) { gainXp('tree', n); treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
+  if (n) { hitAny = true; gainXp('tree', n); treesCut += n; banner.textContent = 'TREES CUT: ' + treesCut; banner.style.opacity = 1; bannerT = 1.2; }
+  return hitAny;
 }
 
 // ---------- Map (minimap + full map) ----------
@@ -1411,7 +1451,7 @@ function tick(now) {
   stFill.style.width = (stamina.value / rpg.maxStamina() * 100) + '%'; stEl.classList.toggle('tired', stamina.tired);
   const fireOn = input.fire && !eagleForm && !lionForm && !inSanctum && !fading && !striker.active;
   if (fading) { mx = 0; mz = 0; }
-  const moving = !fading && !striker.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
+  const moving = !fading && !striker.active && !swordCombo.active && Math.hypot(vx, vz) > 0.05;   // a punch / kick roots the player
   motion.moving = moving; motion.speed = moving ? speed * Math.min(1, Math.hypot(vx, vz)) : 0; motion.fire = fireOn;
 
   if (moving) {
@@ -1492,15 +1532,23 @@ function tick(now) {
     player.face = angleLerp(player.face, Math.atan2(aimX, aimZ), Math.min(1, dt * 16));
     if (fireCd <= 0) {
       const w = curW;
-      if (w.melee) { swingT = 0; swingHit = false; }
+      if (w.melee && owned[slot] === 'katana') { if (!striker.active) swordCombo.press(); }
+      else if (w.melee) { swingT = 0; swingHit = false; }
       else shoot(aimX, aimZ, w, lockT, aimPitch);
-      fireCd = w.cd;
+      fireCd = owned[slot] === 'katana' ? 0.03 : w.cd;
     }
   }
   if (swingT >= 0) { swingT += dt / SWING_TIME; if (swingT > 1) swingT = -1; }
   if (swingT >= 0.45 && !swingHit) { swingHit = true; meleeHit(owned[slot]); }
   combo.update(dt); kickSequence.update(dt); invT = Math.max(0, invT - dt); hpIdleT += dt;
   { const sr = striker.update(dt); if (sr.hit) resolveStrike(sr.hit); }
+  if (owned[slot] !== 'katana' || fading || inSanctum || eagleForm || lionForm || striker.active) swordCombo.cancel();
+  {
+    const sw = swordCombo.update(dt);
+    if (sw.started) swordStart(sw.started);
+    if (sw.hit) swordStrike(sw.hit);
+    if (swordCombo.active && swordCombo.stop <= 0) swordLunge(swordCombo.move, swordCombo.p, swordCombo.hitP, dt);
+  }
   if (!inSanctum && !eagleForm && !fading && !onSkyIsland()) unstickPlayer();
   if (guard) {
     guard.collide(player);
@@ -1602,7 +1650,8 @@ function tick(now) {
   if (moving && player.onGround) walkT += dt * (running ? 14 : 9);
   const weaponId = owned[slot];
   const melee = !!weaponId && !!WEAPONS[weaponId].melee;
-  const anim = { moving, sprint: running, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, w: weaponId, strike: striker.active ? { move: striker.move, p: striker.p, hitP: striker.hitP } : null };
+  const swordP = swordCombo.active ? swordPose(swordCombo.move, swordCombo.p, swordCombo.hitP) : null;
+  const anim = { moving, sprint: running, onGround: player.onGround, fire: fireOn && !melee, noGun: !!weaponId, swing: swingT, sword: swordP, w: weaponId, strike: striker.active ? { move: striker.move, p: striker.p, hitP: striker.hitP } : null };
   if (rig) {
     rig.update(dt, anim);
   } else {
@@ -1613,7 +1662,14 @@ function tick(now) {
     if (striker.active) { const e = Math.sin(Math.PI * striker.p); if (striker.move.kind === 'kick') legR.rotation.x = -1.5 * e; else armR.rotation.x = -1.6 * e; }
   }
 
-  if (heldMesh) { heldMesh.visible = !striker.active; holdWeapon(heldMesh, hero, rig, weaponId, swingT); }
+  if (heldMesh) {
+    heldMesh.visible = !striker.active;
+    holdWeapon(heldMesh, hero, rig, weaponId, swingT, swordP && swordP.dir);
+    // blade trail: only while the blade is moving fast (from the start of the wind-up to the end of the follow-through)
+    const tr = swordCombo.active && swordCombo.stop <= 0 && swordCombo.p > 0.3 * swordCombo.hitP && swordCombo.p < 0.85;
+    heldMesh.updateWorldMatrix(true, true);
+    slashTrail.update(dt, tr, heldMesh.localToWorld(_tb.set(0, 0.45, 0)), heldMesh.localToWorld(_tt.set(0, 1.15, 0)), swordCombo.move && swordCombo.move.color);
+  } else slashTrail.clear();
   coop.update(dt, zone(), camera);
 
   const orbit = Math.max(ELEV_LOW, cam.elev), ce = Math.cos(orbit), se = Math.sin(orbit);
@@ -1636,6 +1692,10 @@ function tick(now) {
     if (od > OL) { camera.position.x = curRoom.x + ox / od * OL; camera.position.z = curRoom.z + oz / od * OL; }
     camera.position.y = Math.max(curRoom.y + 0.6, Math.min(curRoom.y + curRoom.H - 0.6, camera.position.y));
   }
+  if (camShake > 0.002) {
+    camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake; camera.position.z += (Math.random() - 0.5) * camShake;
+    camShake *= Math.max(0, 1 - dt * 9);
+  } else camShake = 0;
   camera.lookAt(player.x, player.y + eyeH, player.z);
   if (cam.elev < ELEV_LOW) camera.rotateX(ELEV_LOW - cam.elev);   // look up
 
