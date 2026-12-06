@@ -8,6 +8,9 @@ const WHY = {
   offline: 'NO CONNECTION  -  CHECK YOUR INTERNET',
   full: 'THAT ROOM IS FULL',
   version: 'DIFFERENT GAME VERSIONS  -  UPDATE BOTH PHONES',
+  rejected: 'THE HOST DID NOT LET YOU IN',
+  ignored: 'THE HOST DID NOT ANSWER YOUR REQUEST  -  TRY AGAIN',
+  kicked: 'THE HOST REMOVED YOU FROM THE ROOM',
   failed: "COULDN'T CONNECT  -  TRY AGAIN",
   noanswer: 'NO ANSWER  -  CHECK THE CODE. THE HOST MUST SHOW "ROOM IS ONLINE"',
   blocked: "THE HOST ANSWERED BUT THE CONNECTION FAILED  -  TRY AGAIN",
@@ -32,10 +35,24 @@ export function addCoop(scene, game) {
     },
     state(id, s) { remotes.push(id, s); },
     server() { render(); },
-    stage(name) { status.textContent = { asking: 'ASKING THE HOST...', linking: 'HOST ANSWERED, CONNECTING DIRECTLY...', relay: 'NO DIRECT PATH, USING THE RELAY SERVER...' }[name]; },
+    stage(name) { status.textContent = { asking: 'ASKING THE HOST...', linking: 'HOST ANSWERED, CONNECTING DIRECTLY...', relay: 'NO DIRECT PATH, USING THE RELAY SERVER...', waiting: 'WAITING FOR THE HOST TO ACCEPT...' }[name]; },
+    requests() { if (net.requests.length) status.textContent = ''; asking(); },
     joining() { status.textContent = 'A FRIEND IS CONNECTING...'; game.say('A FRIEND IS CONNECTING...', 2.2); },
     closed(reason) { cleared(); status.textContent = WHY[reason] || WHY.lost; game.say(WHY[reason] || WHY.lost, 3.5); }
   }, window.OWG_SERVERS || SERVERS);
+
+  // the host's ACCEPT / REJECT question, shown over the game as well as over the menus
+  let asked = null;
+  function asking() {
+    const list = net.requests, first = list[0];
+    $('coop-ask').classList.toggle('open', !!first);
+    if (first && first.key !== asked) game.say(first.name + ' WANTS TO JOIN', 2.5);
+    asked = first ? first.key : null;
+    if (first) $('coop-ask-name').textContent = first.name + ' WANTS TO JOIN' + (list.length > 1 ? '  (+' + (list.length - 1) + ')' : '');
+  }
+  game.keepNativeTouch($('coop-ask'));
+  game.tap($('coop-yes'), () => { if (asked) net.accept(asked); });
+  game.tap($('coop-no'), () => { if (asked) net.reject(asked); });
 
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private mode */ } return ''; };
   nameIn.value = store('owg_name');
@@ -64,7 +81,7 @@ export function addCoop(scene, game) {
     const box = $('coop-list');
     const rows = remotes.list();
     // rows are only rebuilt when somebody comes or goes, so a tap on GO is never lost to a refresh
-    const key = rows.map(r => r.id + ':' + r.name).join('|');
+    const key = net.role + '|' + rows.map(r => r.id + ':' + r.name).join('|');
     if (box.dataset.key !== key) {
       box.dataset.key = key; box.textContent = '';
       if (!rows.length) box.append(el('p', 'coop-empty', 'WAITING FOR FRIENDS...'));
@@ -76,14 +93,25 @@ export function addCoop(scene, game) {
           if (!s || !(s.flags & FLAG.playing) || s.zone !== 0 || !game.canGo()) return;
           close(); game.goTo(s.x, s.y, s.z);
         });
-        row.append(el('b', '', r.name), el('small', ''), go); box.append(row);
+        row.append(el('b', '', r.name), el('small', ''), go);
+        if (net.role === 'host') {   // two taps: KICK, then SURE?
+          const kick = el('button', 'coop-kick', 'KICK');
+          let armed = 0;
+          kick.addEventListener('click', () => {
+            if (armed) { if (Date.now() - armed > 350) net.kick(r.id); return; }
+            armed = Date.now(); kick.textContent = 'SURE?';
+            setTimeout(() => { armed = 0; kick.textContent = 'KICK'; }, 3000);
+          });
+          row.append(kick);
+        }
+        box.append(row);
       }
     }
     for (const r of rows) {
       const row = box.querySelector(`[data-id="${r.id}"]`); if (!row) continue;
       const s = r.state, playing = !!s && !!(s.flags & FLAG.playing);
       row.querySelector('small').textContent = !playing ? 'IN THE MENU' : 'Lv ' + s.level + (s.zone ? '  •  INSIDE' : '');
-      row.querySelector('button').disabled = !(playing && s.zone === 0 && game.canGo());
+      row.querySelector('.coop-go').disabled = !(playing && s.zone === 0 && game.canGo());
     }
   }
   function cleared() { known = new Map(); remotes.sync(net.players); render(); }

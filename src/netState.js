@@ -1,6 +1,6 @@
 // Pure JS (testable in node): what co-op players send each other, how it is checked, and how a friend's movement
 // is smoothed between two messages. Everything that arrives from another phone goes through the clean* functions.
-export const PROTO = 1, MAX_PLAYERS = 4, CODE_LEN = 5;
+export const PROTO = 2, MAX_PLAYERS = 4, CODE_LEN = 5;
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O or 1/I/L: the code is read out or typed by hand
 export const FLAG = { move: 1, run: 2, ground: 4, eagle: 8, lion: 16, fire: 32, playing: 64 };
 export const DELAY = 140;          // ms: friends are drawn slightly in the past, so there is a next message to glide to

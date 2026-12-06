@@ -17,6 +17,7 @@ async function fetchRelays() {
 }
 const ROOM = 'owg-room-';
 const JOIN_TIMEOUT = 45000, RESEND = 4000, SILENT = 30000, PENDING = 60000, MAX_MSG = 4000;
+const ASK_WAIT = 60000;                           // how long a join request waits for the host's ACCEPT
 const DIRECT_WAIT = 8000, RELAY_EVERY = 180;      // how long to try directly; time between movements when relayed
 const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join('');
 const fail = reason => Object.assign(new Error(reason), { reason });
@@ -91,22 +92,31 @@ function link(signal, dst, onMessage, onOpen, onDead, onBlocked = () => {}) {
   return L;
 }
 
-// on: { players(), state(id, state), closed(reason), joining(), server(), stage(name) }. Player 0 is the host.
+// on: { players(), state(id, state), closed(reason), requests(), joining(), server(), stage(name) }. Player 0 is the host.
+// Nobody gets into a room until the host accepts them.
 export function createNet(on, servers = SERVERS) {
   let signal = null, links = new Map(), timer = null, nextId = 1, epoch = 0;
+  const banned = new Set();                       // phones the host turned away or removed
   const N = { role: null, code: '', me: 0, relay: false, players: new Map() };      // players: the others, id -> { id, name }
   const roster = () => [{ id: N.me, name: N.name }, ...N.players.values()];
+  const waiting = () => [...links.values()].filter(L => L.asked && L.id === undefined);
+  Object.defineProperty(N, 'requests', { get: () => waiting().map(L => ({ key: L.dst, name: L.name })) });
   function reset() {
     epoch++;
     clearInterval(timer);
     const old = [...links.values()]; links = new Map();
     for (const L of old) { L.send({ t: 'bye' }); L.close(); }
     if (signal) signal.close();
-    signal = null; N.role = null; N.code = ''; N.me = 0; N.relay = false; N.players.clear();
+    signal = null; N.role = null; N.code = ''; N.me = 0; N.relay = false; N.players.clear(); banned.clear();
+    on.requests?.();
   }
   function watch() {
     timer = setInterval(() => {
       for (const L of links.values()) {
+        if (N.role === 'host' && L.asked && L.id === undefined) {      // the host has not decided yet
+          if (Date.now() - L.asked > ASK_WAIT) turnAway(L, 'ignored'); else L.send({ t: 'ping' });
+          continue;
+        }
         if (Date.now() - L.seen > (L.id === undefined && N.role === 'host' ? PENDING : SILENT)) L.close(); else L.send({ t: 'ping' });
       }
     }, 3000);
@@ -114,18 +124,22 @@ export function createNet(on, servers = SERVERS) {
 
   // ---- host ----
   const broadcast = (m, except) => { for (const L of links.values()) if (L !== except && L.id !== undefined) L.send(m); };
+  function turnAway(L, why) {
+    banned.add(L.dst);            // whatever it still has on the way is ignored
+    L.send({ t: 'no', why });
+    L.close();
+  }
   function hostGets(L, m) {
-    if (m.t === 'hello' && L.id !== undefined) L.send(L.welcome);       // asked again: the answer got lost
-    else if (m.t === 'hello') {
-      if (m.v !== PROTO) { L.send({ t: 'no', why: 'version' }); L.close(); return; }
-      if (N.players.size >= MAX_PLAYERS - 1) { L.send({ t: 'no', why: 'full' }); L.close(); return; }
-      L.id = nextId++;
-      const p = { id: L.id, name: cleanName(m.name) };
-      L.welcome = { t: 'welcome', id: L.id, players: roster() };
-      L.send(L.welcome);
-      N.players.set(p.id, p);
-      broadcast({ t: 'join', id: p.id, name: p.name }, L);
-      on.players();
+    if (m.t === 'hello') {
+      if (L.id !== undefined) L.send(L.welcome);           // asked again: the answer got lost
+      else if (L.asked) L.send({ t: 'wait' });
+      else if (m.v !== PROTO) turnAway(L, 'version');
+      else if (N.players.size + waiting().length >= MAX_PLAYERS - 1) turnAway(L, 'full');
+      else {
+        L.asked = Date.now(); L.name = cleanName(m.name);
+        L.send({ t: 'wait' });
+        on.requests?.();
+      }
     } else if (m.t === 'bye') L.close();
     else if (m.t === 's' && L.id !== undefined) {
       const s = cleanState(m.s); if (!s) return;
@@ -135,8 +149,24 @@ export function createNet(on, servers = SERVERS) {
   }
   function hostDrops(L) {
     if (links.get(L.dst) === L) links.delete(L.dst);
-    if (L.id !== undefined && N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); }
+    if (L.id !== undefined) { if (N.players.delete(L.id)) { broadcast({ t: 'leave', id: L.id }); on.players(); } }
+    else if (L.asked) on.requests?.();
   }
+  // the host's decisions: key from N.requests, id from N.players
+  N.accept = key => {
+    const L = links.get(key);
+    if (N.role !== 'host' || !L || !L.asked || L.id !== undefined) return;
+    L.id = nextId++; L.seen = Date.now();
+    const p = { id: L.id, name: L.name };
+    L.welcome = { t: 'welcome', id: L.id, players: roster() };
+    L.send(L.welcome);
+    N.players.set(p.id, p);
+    broadcast({ t: 'join', id: p.id, name: p.name }, L);
+    on.requests?.(); on.players();
+  };
+  N.reject = key => { const L = links.get(key); if (N.role === 'host' && L && L.id === undefined) turnAway(L, 'rejected'); };
+  N.kick = id => { if (N.role !== 'host') return; for (const L of links.values()) if (L.id === id) { turnAway(L, 'kicked'); return; } };
+
   N.host = async name => {
     reset();
     const my = epoch;
@@ -151,6 +181,7 @@ export function createNet(on, servers = SERVERS) {
     };
     const s = signalling(servers, ROOM + code, code, m => {
       const src = m.src, p = m.payload;
+      if (banned.has(src)) return;
       let L = links.get(src);
       if (m.type === 'OFFER' && p) {
         if (L && L.offered === p.sdp?.sdp) { L.resend(); return; }       // the same request again: answer again
@@ -181,15 +212,16 @@ export function createNet(on, servers = SERVERS) {
     await fetchRelays();
     if (my !== epoch) throw fail('cancelled');
     const dst = ROOM + code;
-    let L = null, done, failed, joined = false, again = null, fallback = null;
+    let L = null, done, failed, joined = false, asked = false, again = null, fallback = null, clock = null;
     const welcome = new Promise((res, rej) => { done = res; failed = rej; });
     const lost = reason => {
       if (my !== epoch) return;
       if (!joined) {
         // say how far it got: no reply from the host at all, or a reply but no direct path between the phones
-        if (reason === 'failed' && L) reason = L.answered ? 'blocked' : 'noanswer';
+        if (reason === 'failed' && L) reason = asked ? 'lost' : L.answered ? 'blocked' : 'noanswer';
         const server = (signal?.servers || []).map(x => x.name + (x.online ? ' OK' : ' -')).join(' ');
-        failed(Object.assign(fail(reason), { report: L ? L.report() + '  /  ' + server : '' })); return;
+        const told = ['full', 'version', 'rejected', 'ignored', 'kicked', 'hostleft'].includes(reason);      // the host said so: nothing to diagnose
+        failed(Object.assign(fail(reason), { report: L && !told ? L.report() + '  /  ' + server : '' })); return;
       }
       reset(); on.closed(reason);
     };
@@ -211,7 +243,7 @@ export function createNet(on, servers = SERVERS) {
       else if (m.type === 'DATA' && L.relay) L.receive(m.payload);
     });
     signal = s;
-    const clock = setTimeout(() => lost('failed'), JOIN_TIMEOUT);
+    clock = setTimeout(() => lost('failed'), JOIN_TIMEOUT);
     const add = p => { if (p && Number.isInteger(p.id) && p.id !== N.me && N.players.size < MAX_PLAYERS - 1) N.players.set(p.id, { id: p.id, name: cleanName(p.name) }); };
     try {
       await Promise.race([s.ready, welcome]);
@@ -221,7 +253,11 @@ export function createNet(on, servers = SERVERS) {
           joined = true; N.role = 'guest'; N.code = code; N.me = m.id | 0; N.relay = l.relay;
           for (const p of Array.isArray(m.players) ? m.players : []) add(p);
           done();
-        } else if (m.t === 'no') lost(m.why === 'full' || m.why === 'version' ? m.why : 'failed');
+        } else if (m.t === 'wait' && !joined && !asked) {       // connected: now the host decides
+          asked = true; clearTimeout(fallback); clearTimeout(clock);
+          clock = setTimeout(() => lost('ignored'), ASK_WAIT + 10000);
+          on.stage?.('waiting');
+        } else if (m.t === 'no') lost(['full', 'version', 'rejected', 'ignored', 'kicked'].includes(m.why) ? m.why : 'failed');
         else if (m.t === 'bye') lost('hostleft');
         else if (!joined) return;
         else if (m.t === 'join') { add(m); on.players(); }
