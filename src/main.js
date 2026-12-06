@@ -238,7 +238,6 @@ let curRoom = SANCT;                              // the indoor room the player 
 loadEagle(scene).then(e => { eagle = e; }).catch(e => console.warn('eagle model failed', e));
 let lionPower = false, lionForm = false, lion = null, biteCd = 0, bite = null, pounces = 0;
 loadLion(scene).then(l => { lion = l; if (lionForm) l.show(true); }).catch(e => console.warn('lion model failed', e));
-const lionBtn = document.getElementById('btn-lion');
 const fadeEl = document.getElementById('fade'), eagleBtn = document.getElementById('btn-eagle');
 const bagPowers = document.getElementById('bag-powers');
 function say(text, secs) { banner.textContent = text; banner.style.opacity = 1; bannerT = secs; }
@@ -252,19 +251,15 @@ function setLion(on) {
   lionForm = on; bite = null;
   if (eagle) eagle.burst(player.x, player.y + 0.8, player.z, 0xffc860);
   lion.show(on);
-  lionBtn.textContent = on ? 'HUMAN \u21c4' : 'LION \u21c4';
-  lionBtn.classList.toggle('on', on);
+  updateFormBtn();
   striker.cancel(); swordCombo.cancel();
   if (on) say('LION FORM  -  RUN to hunt, PUNCH / KICK / FIRE to attack', 2.6);
 }
-const toggleLion = () => { if (lionPower && !inSanctum && !fading) setLion(!lionForm); };
-lionBtn.addEventListener('touchstart', e => { e.preventDefault(); toggleLion(); }, { passive: false });
-lionBtn.addEventListener('click', toggleLion);
 function gainLion() {
   lionPower = true; cave.gain(); gainXp('power');
-  lionBtn.style.display = 'block'; lionBtn.classList.add('pulse');
+  updateFormBtn(); eagleBtn.classList.add('pulse');
   showPowers(); bagPulse();
-  say('LION POWER!  leave the cave and press LION', 4);
+  say('LION POWER!  leave the cave, then tap the FORM button (top right)', 4);
 }
 // the lion pounces: it turns to the nearest prey or enemy, leaps at it and strikes with its claws
 function lionAttack() {
@@ -305,13 +300,31 @@ function setEagle(on) {
   eagleForm = on;
   eagle.burst(player.x, player.y + 0.8, player.z, on ? 0xfff2c0 : 0xffd080);
   eagle.show(on);
-  eagleBtn.textContent = on ? 'HUMAN \u21c4' : 'EAGLE \u21c4';
-  eagleBtn.classList.toggle('on', on);
+  updateFormBtn();
   player.vy = 0;
   if (on) say('EAGLE FORM  -  hold JUMP to fly', 2.2);
 }
-eagleBtn.addEventListener('touchstart', e => { e.preventDefault(); if (eaglePower && !inSanctum && !fading) setEagle(!eagleForm); }, { passive: false });
-eagleBtn.addEventListener('click', () => { if (eaglePower && !inSanctum && !fading) setEagle(!eagleForm); });
+// ONE button switches between every form you own: HUMAN -> EAGLE -> LION -> HUMAN (forms you have not unlocked are skipped).
+// The label always names the form the next tap gives you.
+const FORMS = () => ['human', eaglePower && 'eagle', lionPower && 'lion'].filter(Boolean);
+const curForm = () => eagleForm ? 'eagle' : lionForm ? 'lion' : 'human';
+function nextForm() { const f = FORMS(); return f[(f.indexOf(curForm()) + 1) % f.length]; }
+function updateFormBtn() {
+  const any = eaglePower || lionPower;
+  eagleBtn.style.display = any ? 'block' : 'none';
+  eagleBtn.textContent = nextForm().toUpperCase() + ' \u21c4';
+  eagleBtn.classList.toggle('on', curForm() !== 'human');
+}
+function cycleForm() {
+  if (inSanctum || fading || FORMS().length < 2) return;
+  const to = nextForm();
+  if (to === 'eagle') setEagle(true);          // (switching into a form turns the other one off)
+  else if (to === 'lion') setLion(true);
+  else { setEagle(false); setLion(false); }
+  updateFormBtn();
+}
+eagleBtn.addEventListener('touchstart', e => { e.preventDefault(); cycleForm(); }, { passive: false });
+eagleBtn.addEventListener('click', cycleForm);
 // fade to black, switch place, fade back
 function teleport(fn) {
   fading = true; fadeEl.style.opacity = 1;
@@ -364,7 +377,7 @@ function openCaveChest() {
 }
 function gainEagle() {
   eaglePower = true; sanctum.gain(); gainXp('power');
-  eagleBtn.style.display = 'block'; eagleBtn.classList.add('pulse');
+  updateFormBtn(); eagleBtn.classList.add('pulse');
   showPowers();
   bagPulse();
   say('EAGLE POWER!  transform and fly up to the Sky Island', 4);
@@ -1286,10 +1299,10 @@ function loadGame(s) {
   temples.restore(s.taken || []);
   if (s.eagle && !eaglePower) {   // the Eagle power, without the pickup fanfare
     eaglePower = true; sanctum.gain();
-    eagleBtn.style.display = 'block';
+    updateFormBtn();
   }
   if (s.eagle && s.form && !eagleForm) setEagle(true);   // saved while flying: continue as the eagle
-  if (s.lion) { lionPower = true; cave.gain(); lionBtn.style.display = 'block'; }
+  if (s.lion) { lionPower = true; cave.gain(); updateFormBtn(); }
   showPowers();
   if (s.lion && s.lionForm) setLion(true);
   // trees that were chopped stay gone, smashed rocks stay smashed

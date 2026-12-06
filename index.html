@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/png" href="./icon.png">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>OpenWorld</title>
@@ -54,10 +55,6 @@
     #btn-eagle.on { background: rgba(200,130,20,.85); color: #fff; }
     #btn-eagle.pulse { animation: eaglepulse .9s ease-out 3; }
     @keyframes eaglepulse { 0% { transform: scale(1); } 50% { transform: scale(1.25); box-shadow: 0 0 18px #ffcc55; } 100% { transform: scale(1); } }
-    #btn-lion { position: fixed; top: calc(118 * var(--p) + var(--st) + max(32px, calc(70 * var(--p))) + 8px); right: calc(max(265 * var(--p), 120px) + 60 * var(--p) + var(--sr) + 14px); z-index: 25; min-width: max(100px, calc(190 * var(--p))); height: max(32px, calc(70 * var(--p))); padding: 0 calc(20 * var(--p)); border-radius: 99px; border: 2px solid rgba(255,170,80,.95); background: rgba(110,40,0,.75); color: #ffd09a; font: bold max(12px, calc(26 * var(--p))) sans-serif; display: none; touch-action: none; }
-    #btn-lion.on { background: rgba(215,100,20,.9); color: #fff; }
-    #btn-lion.pulse { animation: eaglepulse .9s ease-out 3; }
-    body.home #btn-lion { visibility: hidden; }
     #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 30; }
 
     /* ---------- home screen ---------- */
@@ -283,8 +280,7 @@
   <div id="boss"><div id="boss-name">DEMON GUARDIAN</div><div id="boss-bar"><div id="boss-fill"></div></div></div>
   <div id="combo"></div>
   <button id="btn-weapon" class="ui"><svg id="weapon-ico" viewBox="0 0 56 40"><path d="M4 6h48v11H31l-2 5h-6l-3 14H11l3-14H4z"/></svg><span id="weapon-name">PISTOL</span></button>
-  <button id="btn-eagle" class="ui">EAGLE &#x21c4;</button>
-  <button id="btn-lion" class="ui">LION &#x21c4;</button>
+  <button id="btn-eagle" class="ui">FORM &#x21c4;</button>
   <div id="home" class="ui">
     <h1 id="home-title">OPEN<span>WORLD</span></h1>
     <div id="home-sub">EXPLORE &nbsp;&bull;&nbsp; FIGHT &nbsp;&bull;&nbsp; DISCOVER</div>

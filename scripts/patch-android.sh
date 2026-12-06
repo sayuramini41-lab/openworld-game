@@ -51,4 +51,14 @@ public class MainActivity extends BridgeActivity {
   }
 }
 JAVA
+# app icon (resources/android/mipmap-*/): the same art for every launcher. The generated project ships an adaptive-icon
+# definition (mipmap-anydpi-v26) that would take priority and crop the art, so it is removed in favour of the PNGs.
+if [ -d resources/android ]; then
+  for d in resources/android/mipmap-*; do
+    dest="android/app/src/main/res/$(basename "$d")"
+    mkdir -p "$dest"; cp "$d"/*.png "$dest"/
+  done
+  rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+  echo "Patched: app icon"
+fi
 echo "Patched: landscape + fullscreen"
